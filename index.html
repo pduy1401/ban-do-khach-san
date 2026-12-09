@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bản đồ khách sạn quanh điểm đến</title>
+<meta name="description" content="Nhập các nơi sẽ đến, xem trên bản đồ thật mọi khách sạn, nhà nghỉ, homestay quanh đó cùng km và thời gian đi đường bộ tới từng điểm.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;1,600&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+:root{
+  --bg:#f4f1ec;--surface:#fff;--surface-2:#ece7df;--ink:#172530;--ink-2:#5d6b76;--line:#e2dcd2;
+  --sea:#0b3b4f;--sea-2:#13707a;--coral:#f0845a;--coral-2:#e2583f;--accent:#13707a;--accent-soft:#dcefee;
+  --good:#1f8a4c;--good-soft:#dff4e6;--bad:#c9412f;--bad-soft:#fbe3df;--muted:#98a3ab;
+  --font-display:"Playfair Display",Georgia,serif;--font-body:"Be Vietnam Pro",system-ui,sans-serif;
+  --radius:16px;--shadow:0 2px 4px rgba(23,37,48,.05),0 12px 32px rgba(23,37,48,.10);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent)}
+.num{font-variant-numeric:tabular-nums}
+.hero{color:#fff;padding:14px 16px 18px;background:radial-gradient(120% 90% at 100% 100%, rgba(240,132,90,.95) 0%, rgba(240,132,90,.5) 22%, rgba(240,132,90,0) 48%),linear-gradient(160deg,#0b3b4f 0%,#0f4f62 55%,#b0563f 100%)}
+.hero-inner{max-width:1200px;margin:0 auto}
+.hero h1{font-family:var(--font-display);font-style:italic;font-weight:600;font-size:clamp(24px,5vw,34px);margin:0;line-height:1.1}
+.hero p{margin:6px 0 0;font-size:13.5px;opacity:.9}
+.wrap{max-width:1200px;margin:0 auto;padding:14px 16px 40px;display:grid;gap:14px}
+.panel{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px}
+.form{display:grid;gap:12px;grid-template-columns:repeat(12,1fr)}
+.fld{display:grid;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.fld input,.fld select{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink);font-weight:500}
+.c12{grid-column:span 12}.c6{grid-column:span 6}.c4{grid-column:span 4}.c3{grid-column:span 3}
+.types{display:flex;gap:6px;flex-wrap:wrap}
+.types label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:600;color:var(--ink-2);cursor:pointer}
+.types label:has(input:checked){background:var(--sea-2);color:#fff;border-color:transparent}
+.types input{display:none}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;color:var(--ink)}
+.btn.primary{background:linear-gradient(135deg,var(--sea-2),var(--sea));color:#fff;border-color:transparent;padding:12px 22px;font-size:15px}
+.btn.coral{background:linear-gradient(135deg,var(--coral),var(--coral-2));color:#fff;border-color:transparent}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.status{font-size:13.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.status:empty{display:none}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:860px){.layout{grid-template-columns:1fr}.c6,.c4,.c3{grid-column:span 12}}
+#map{height:min(72vh,640px);min-height:380px;border-radius:var(--radius);box-shadow:var(--shadow);background:#dfe8e6;position:sticky;top:10px;z-index:0}
+@media (max-width:860px){#map{position:static;height:60vh}}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.seg button{flex:1;border:0;background:transparent;padding:9px 6px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.seg button.on{background:var(--sea-2);color:#fff}
+.list{display:grid;gap:10px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.head b{font-family:var(--font-display);font-size:19px;font-weight:600}
+.head span{font-size:12.5px;color:var(--ink-2)}
+.hotel{background:var(--surface);border-radius:14px;box-shadow:var(--shadow);padding:12px 13px;display:grid;gap:7px;border:2px solid transparent;cursor:pointer}
+.hotel.hl{border-color:var(--coral)}
+.hotel .hn{display:flex;gap:8px;align-items:flex-start}
+.hotel .hn b{flex:1;font-size:15.5px;line-height:1.3;overflow-wrap:anywhere;display:flex;align-items:center;gap:8px}
+.hnum{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--sea-2);color:#fff;font-size:12px;font-weight:700;flex:0 0 auto}
+.tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
+.tag.star{background:#fff3d6;color:#9a6400}
+.sub{font-size:12.5px;color:var(--ink-2)}
+.dist{display:grid;gap:4px}
+.dist .d{display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap}
+.dist .to{flex:1;min-width:0;font-weight:600}
+.dist .km{color:var(--ink-2);white-space:nowrap}
+.dist a{font-size:12px;font-weight:700;text-decoration:none;color:var(--accent);background:var(--accent-soft);padding:3px 9px;border-radius:999px}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick a,.quick button{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;text-decoration:none;color:var(--accent);background:var(--accent-soft);padding:6px 10px;border-radius:999px;border:0;white-space:nowrap}
+.quick .gmap{color:#fff;background:linear-gradient(135deg,var(--coral),var(--coral-2))}
+.empty{padding:28px 12px;text-align:center;color:var(--ink-2)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:2000;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.note{font-size:12px;color:var(--muted)}
+.dest-pin{background:#e2583f;color:#fff;border:2px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);width:28px;height:28px;box-shadow:0 3px 8px rgba(0,0,0,.3)}
+.hotel-pin{background:#13707a;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:700;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.3);font-family:var(--font-body)}
+.hotel-pin.hl{background:#e2583f;transform:scale(1.25)}
+.leaflet-popup-content{font-family:var(--font-body);font-size:13px;line-height:1.4}
+.leaflet-popup-content b{font-size:14px}
+.filters{display:grid;gap:8px}
+.filters input{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:9px 12px;font-size:14px;width:100%}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);font-weight:600}
+</style>
+</head>
+<body>
+<header class="hero"><div class="hero-inner">
+  <h1>Bản đồ khách sạn quanh điểm đến</h1>
+  <p>Nhập các nơi sẽ đến, xem mọi khách sạn, nhà nghỉ, homestay quanh đó trên bản đồ thật, cùng km và thời gian đi đường bộ tới từng điểm.</p>
+</div></header>
+
+<div class="wrap">
+  <section class="panel">
+    <form class="form" id="f" autocomplete="off">
+      <label class="fld c12">Các nơi sẽ đến (cách nhau bằng dấu phẩy)
+        <input id="dest" type="text" required placeholder="VD: Bà Nà Hills, Phố cổ Hội An, Cầu Rồng Đà Nẵng">
+      </label>
+      <label class="fld c6">Ưu tiên ở quanh khu vực (tuỳ chọn)
+        <input id="area" type="text" placeholder="VD: Biển Mỹ Khê, Đà Nẵng">
+      </label>
+      <label class="fld c3">Bán kính tìm quanh mỗi điểm
+        <select id="radius">
+          <option value="2">2 km</option><option value="3">3 km</option><option value="5" selected>5 km</option><option value="8">8 km</option><option value="12">12 km</option><option value="20">20 km</option>
+        </select>
+      </label>
+      <label class="fld c3">Số chỗ tối đa
+        <select id="limit"><option value="60">60</option><option value="100" selected>100</option><option value="200">200</option><option value="400">400</option></select>
+      </label>
+      <div class="fld c12"><span>Loại chỗ ở</span>
+        <div class="types" id="types">
+          <label><input type="checkbox" value="hotel" checked>Khách sạn</label>
+          <label><input type="checkbox" value="guest_house" checked>Nhà nghỉ / homestay</label>
+          <label><input type="checkbox" value="hostel" checked>Hostel</label>
+          <label><input type="checkbox" value="motel" checked>Motel</label>
+          <label><input type="checkbox" value="apartment" checked>Căn hộ</label>
+          <label><input type="checkbox" value="chalet">Villa / bungalow</label>
+        </div>
+      </div>
+      <div class="c12 row">
+        <button type="submit" class="btn primary" id="go">Tìm trên bản đồ</button>
+        <span class="status" id="status"></span>
+      </div>
+    </form>
+  </section>
+
+  <div class="layout">
+    <div id="map"></div>
+    <div class="list-wrap">
+      <div class="panel filters" id="filters" style="display:none">
+        <div class="fld"><span>Tính thời gian theo</span>
+          <div class="seg" id="modeSeg">
+            <button type="button" data-m="car" class="on">Ô tô</button><button type="button" data-m="moto">Xe máy</button><button type="button" data-m="bike">Xe đạp</button><button type="button" data-m="walk">Đi bộ</button>
+          </div>
+        </div>
+        <input id="q" type="search" placeholder="Lọc theo tên, đường, phường…">
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="inView"> Chỉ hiện chỗ đang thấy trên bản đồ</label>
+          <select id="sort" class="btn" style="padding:7px 12px">
+            <option value="sum">Gần tất cả điểm nhất</option>
+            <option value="name">Theo tên</option>
+          </select>
+        </div>
+        <div class="note" id="modeNote"></div>
+      </div>
+      <div class="head" id="head" style="display:none"><b>Chỗ ở tìm thấy</b><span id="count"></span></div>
+      <div class="list" id="list"><div class="empty">Nhập điểm đến rồi bấm "Tìm trên bản đồ". Dữ liệu chỗ ở lấy từ OpenStreetMap, đường đi tính bằng OSRM, cả hai miễn phí và công khai.</div></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+(function(){
+'use strict';
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs||{})){
+    if (k==='class') e.className = v; else if (k==='text') e.textContent = v; else if (k==='style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v!==null && v!==undefined && v!==false) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()){ if (k==null || k===false) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); }
+  return e;
+}
+let toastT; function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2800); }
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const fmtKm = k => !isFinite(k) ? '—' : (k<10 ? (Math.round(k*10)/10).toLocaleString('vi-VN') : Math.round(k).toLocaleString('vi-VN')) + ' km';
+function fmtMin(m){ if(!isFinite(m)) return '—'; m=Math.round(m); if(m<60) return m+' phút'; const hh=Math.floor(m/60), mm=m%60; return hh+' giờ'+(mm?' '+mm+' phút':''); }
+const TYPE_VI = {hotel:'Khách sạn', guest_house:'Nhà nghỉ / homestay', hostel:'Hostel', motel:'Motel', apartment:'Căn hộ', chalet:'Villa / bungalow'};
+const MODES = {car:{name:'ô tô', param:'driving'}, moto:{name:'xe máy', param:'driving'}, bike:{name:'xe đạp', param:'bicycling'}, walk:{name:'đi bộ', param:'walking'}};
+let mode = localStorage.getItem('bdks.mode') || 'car';
+function estMin(km, carMin, m){ switch(m){ case 'moto': return km/33*60; case 'bike': return km/14*60; case 'walk': return km/4.8*60; default: return carMin; } }
+
+/* Map */
+const map = L.map('map', {zoomControl:true}).setView([16.06, 108.22], 11);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Đường đi: <a href="https://project-osrm.org">OSRM</a>'}).addTo(map);
+const destLayer = L.layerGroup().addTo(map);
+const cluster = L.markerClusterGroup({maxClusterRadius:40, disableClusteringAtZoom:16, showCoverageOnHover:false});
+map.addLayer(cluster);
+const routeLayer = L.layerGroup().addTo(map);
+map.on('moveend', ()=>{ if ($('#inView').checked) renderList(); });
+
+/* State */
+const S = {dests:[], hotels:[], markers:new Map(), selected:null, mode};
+
+/* Geocoding (Nominatim, 1 request/second) */
+async function geocode(q){
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=vi&q=' + encodeURIComponent(q);
+  const r = await fetch(url, {headers:{'Accept':'application/json'}});
+  if (!r.ok) throw new Error('geocode');
+  const j = await r.json();
+  if (!j.length) return null;
+  return {name:q, label:j[0].display_name, lat:+j[0].lat, lng:+j[0].lon};
+}
+
+/* Overpass */
+async function overpass(centers, radiusKm, types){
+  const re = '^(' + types.join('|') + ')$';
+  const parts = centers.map(c=>`nwr["tourism"~"${re}"](around:${Math.round(radiusKm*1000)},${c.lat},${c.lng});`).join('\n');
+  const q = `[out:json][timeout:40];(\n${parts}\n);out center tags;`;
+  const endpoints = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  let lastErr;
+  for (const ep of endpoints){
+    try {
+      const r = await fetch(ep, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!r.ok) throw new Error('overpass '+r.status);
+      return (await r.json()).elements || [];
+    } catch(e){ lastErr=e; }
+  }
+  throw lastErr || new Error('overpass');
+}
+
+/* OSRM table: road distance + duration from each hotel to each destination */
+async function osrmTable(hotels, dests){
+  const out = new Map();
+  const CH = Math.max(1, 95 - dests.length);
+  for (let i=0;i<hotels.length;i+=CH){
+    const chunk = hotels.slice(i,i+CH);
+    const coords = [...chunk.map(x=>x.lng+','+x.lat), ...dests.map(d=>d.lng+','+d.lat)].join(';');
+    const src = chunk.map((_,k)=>k).join(';'), dst = dests.map((_,k)=>chunk.length+k).join(';');
+    const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=${src}&destinations=${dst}&annotations=duration,distance`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('osrm '+r.status);
+    const j = await r.json();
+    if (j.code!=='Ok') throw new Error('osrm '+j.code);
+    chunk.forEach((hx,k)=>{
+      out.set(hx.id, dests.map((d,m)=>({to:d.name, km:(j.distances && j.distances[k][m]!=null) ? j.distances[k][m]/1000 : NaN, minutes:(j.durations && j.durations[k][m]!=null) ? j.durations[k][m]/60 : NaN})));
+    });
+    if (i+CH<hotels.length) await sleep(400);
+  }
+  return out;
+}
+function hav(a,b){ const R=6371,t=x=>x*Math.PI/180; const dl=t(b.lat-a.lat), dg=t(b.lng-a.lng); const s=Math.sin(dl/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dg/2)**2; return 2*R*Math.asin(Math.sqrt(s)); }
+
+/* Search flow */
+let busy=false;
+$('#f').addEventListener('submit', async e=>{
+  e.preventDefault(); if (busy) return;
+  const names = $('#dest').value.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,6);
+  if (!names.length){ toast('Nhập ít nhất một nơi sẽ đến.'); return; }
+  const types = [...document.querySelectorAll('#types input:checked')].map(i=>i.value);
+  if (!types.length){ toast('Chọn ít nhất một loại chỗ ở.'); return; }
+  const radius = +$('#radius').value, limit = +$('#limit').value, areaQ = $('#area').value.trim();
+  busy=true; $('#go').disabled=true; const st=$('#status');
+  const setSt = (t)=>{ st.textContent=''; st.append(h('span',{class:'spin'}), t); };
+  try {
+    setSt('Đang tìm vị trí các điểm đến…');
+    const dests=[];
+    for (const n of names){ const g = await geocode(n); if (g) dests.push(g); else toast('Không tìm thấy: '+n); await sleep(1100); }
+    if (!dests.length) throw new Error('Không định vị được điểm đến nào. Thêm tên tỉnh/thành, ví dụ "Bà Nà Hills, Đà Nẵng".');
+    let centers = dests.slice();
+    let area=null;
+    if (areaQ){ setSt('Đang tìm khu vực ưu tiên…'); area = await geocode(areaQ); if (area) centers = [area]; else toast('Không tìm thấy khu vực: '+areaQ); await sleep(1100); }
+    S.dests = dests; S.area = area;
+    drawDests();
+    setSt('Đang lấy danh sách chỗ ở từ OpenStreetMap (bán kính '+radius+' km)…');
+    const els = await overpass(centers, radius, types);
+    const seen = new Set();
+    let hotels = els.map(el=>{
+      const lat = el.lat ?? (el.center && el.center.lat), lng = el.lon ?? (el.center && el.center.lon);
+      const t = el.tags||{};
+      if (!isFinite(lat) || !isFinite(lng) || !t.name) return null;
+      const key = (t.name+'|'+lat.toFixed(4)+'|'+lng.toFixed(4)).toLowerCase(); if (seen.has(key)) return null; seen.add(key);
+      const addr = [t['addr:housenumber'], t['addr:street'], t['addr:suburb']||t['addr:quarter'], t['addr:district']||t['addr:city']].filter(Boolean).join(', ');
+      return {id:el.type[0]+el.id, name:t.name, type:t.tourism, stars:t.stars, phone:t.phone||t['contact:phone'], web:t.website||t['contact:website'], addr, lat, lng, tags:t};
+    }).filter(Boolean);
+    const ref = area || {lat: dests.reduce((s,d)=>s+d.lat,0)/dests.length, lng: dests.reduce((s,d)=>s+d.lng,0)/dests.length};
+    hotels.forEach(x=>{ x.ref = hav(x, ref); });
+    hotels.sort((a,b)=>a.ref-b.ref);
+    const total = hotels.length;
+    hotels = hotels.slice(0, limit);
+    if (!hotels.length) throw new Error('Không có chỗ ở nào có tên trong bán kính này. Tăng bán kính hoặc bỏ bớt lọc loại.');
+    setSt('Đang tính đường đi thật cho '+hotels.length+' chỗ tới '+dests.length+' điểm…');
+    let table = new Map();
+    try { table = await osrmTable(hotels, dests); } catch(err){ toast('Dịch vụ tính đường đi đang bận, tạm hiển thị khoảng cách đường chim bay.'); }
+    hotels.forEach(x=>{ x.dist = table.get(x.id) || dests.map(d=>({to:d.name, km:hav(x,d), minutes:NaN, air:true})); x.sum = x.dist.reduce((s,d)=>s+(isFinite(d.km)?d.km:0),0); });
+    S.hotels = hotels; S.selected=null;
+    drawHotels();
+    $('#filters').style.display=''; $('#head').style.display='';
+    $('#count').textContent = total>limit ? ('hiện '+hotels.length+' / '+total+' chỗ gần nhất, tăng "Số chỗ tối đa" để xem thêm') : (hotels.length+' chỗ');
+    renderList();
+    st.textContent='Xong. Bấm vào chỗ ở để xem đường đi trên bản đồ.';
+    const b = L.latLngBounds([...dests, ...hotels].map(p=>[p.lat,p.lng])); map.fitBounds(b.pad(0.08));
+  } catch(err){
+    st.textContent = (err && err.message && !/overpass|osrm|geocode|fetch/i.test(err.message)) ? err.message : 'Không lấy được dữ liệu lúc này (dịch vụ miễn phí có thể đang quá tải). Thử lại sau một phút hoặc giảm bán kính.';
+  } finally { busy=false; $('#go').disabled=false; }
+});
+
+function drawDests(){
+  destLayer.clearLayers();
+  for (const d of S.dests){
+    const icon = L.divIcon({className:'', html:'<div class="dest-pin"></div>', iconSize:[28,28], iconAnchor:[14,28], popupAnchor:[0,-26]});
+    L.marker([d.lat,d.lng],{icon, zIndexOffset:1000}).bindPopup('<b>'+esc(d.name)+'</b><br><span style="color:#5d6b76">'+esc(d.label)+'</span>').addTo(destLayer);
+  }
+  if (S.area){ L.circle([S.area.lat,S.area.lng],{radius:+$('#radius').value*1000, color:'#e2583f', weight:1.5, dashArray:'6 6', fillOpacity:.04}).addTo(destLayer); }
+  else for (const d of S.dests) L.circle([d.lat,d.lng],{radius:+$('#radius').value*1000, color:'#13707a', weight:1, dashArray:'6 6', fillOpacity:.03}).addTo(destLayer);
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function drawHotels(){
+  cluster.clearLayers(); S.markers.clear(); routeLayer.clearLayers();
+  S.hotels.forEach((x,i)=>{ x.idx=i+1;
+    const icon = L.divIcon({className:'', html:'<div class="hotel-pin" id="pin-'+x.id+'">'+x.idx+'</div>', iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
+    const m = L.marker([x.lat,x.lng],{icon});
+    m.bindPopup(()=>popupHtml(x));
+    m.on('click', ()=>select(x.id, true));
+    S.markers.set(x.id, m); cluster.addLayer(m);
+  });
+}
+function popupHtml(x){
+  const md = MODES[S.mode];
+  return '<b>'+x.idx+'. '+esc(x.name)+'</b><br><span style="color:#5d6b76">'+esc(TYPE_VI[x.type]||x.type)+(x.stars?' · '+esc(x.stars)+' sao':'')+(x.addr?' · '+esc(x.addr):'')+'</span><br>' +
+    x.dist.map(d=>'→ '+esc(d.to)+': <b>'+fmtKm(d.km)+'</b>'+(d.air?' (chim bay)':' · '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name)).join('<br>');
+}
+function select(id, fromMap){
+  S.selected = id; routeLayer.clearLayers();
+  document.querySelectorAll('.hotel-pin.hl').forEach(p=>p.classList.remove('hl'));
+  const pin = document.getElementById('pin-'+id); if (pin) pin.classList.add('hl');
+  document.querySelectorAll('.hotel').forEach(c=>c.classList.toggle('hl', c.dataset.id===id));
+  const x = S.hotels.find(z=>z.id===id); if (!x) return;
+  for (const d of S.dests){ L.polyline([[x.lat,x.lng],[d.lat,d.lng]],{color:'#e2583f', weight:2.5, dashArray:'7 6', opacity:.8}).addTo(routeLayer); }
+  if (!fromMap){ const m=S.markers.get(id); if (m){ cluster.zoomToShowLayer(m, ()=>{ m.openPopup(); }); } }
+  else { const card=document.querySelector('.hotel[data-id="'+id+'"]'); if (card) card.scrollIntoView({behavior:'smooth', block:'center'}); }
+}
+$('#modeSeg').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; S.mode=b.dataset.m; localStorage.setItem('bdks.mode', S.mode); document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on', x===b)); renderList(); });
+document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on', x.dataset.m===S.mode));
+$('#q').addEventListener('input', renderList); $('#inView').addEventListener('change', renderList); $('#sort').addEventListener('change', renderList);
+function renderList(){
+  const list = $('#list'); list.textContent='';
+  const md = MODES[S.mode];
+  $('#modeNote').textContent = S.mode==='car' ? 'Km và phút ô tô là đường đi thật do OSRM tính trên bản đồ đường OpenStreetMap, chưa tính kẹt xe.' : 'Km là đường đi thật; phút '+md.name+' quy đổi từ km (xe máy ~33 km/h, xe đạp ~14 km/h, đi bộ ~4,8 km/h).';
+  const q = $('#q').value.trim().toLowerCase(); const inView = $('#inView').checked; const b = map.getBounds();
+  let arr = S.hotels.filter(x=> (!q || (x.name+' '+x.addr).toLowerCase().includes(q)) && (!inView || b.contains([x.lat,x.lng])));
+  if ($('#sort').value==='name') arr.sort((a,c)=>a.name.localeCompare(c.name,'vi')); else arr.sort((a,c)=>a.sum-c.sum);
+  if (!arr.length){ list.append(h('div',{class:'empty', text:'Không có chỗ nào khớp bộ lọc.'})); return; }
+  for (const x of arr){
+    const q2 = x.name + (x.addr ? ', '+x.addr : '');
+    const dist = h('div',{class:'dist'});
+    for (const d of x.dist){
+      dist.append(h('div',{class:'d'}, h('span',{class:'to', text:'→ '+d.to}),
+        h('span',{class:'km num', text: fmtKm(d.km) + (d.air ? ' (chim bay)' : ' · '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name)}),
+        h('a',{href:'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(x.lat+','+x.lng)+'&destination='+encodeURIComponent(d.to)+'&travelmode='+md.param, target:'_blank', rel:'noopener', onclick:e=>e.stopPropagation()}, 'Chỉ đường')));
+    }
+    const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+fmtKm(d.km)+(d.air?'':', '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name))].filter(Boolean).join('\n');
+    list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
+      h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
+      (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
+      dist,
+      h('div',{class:'quick', onclick:e=>e.stopPropagation()},
+        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name)+'&query_place_id=&center='+x.lat+','+x.lng, target:'_blank', rel:'noopener'}, 'Google Maps'),
+        h('a',{href:'https://www.booking.com/searchresults.vi.html?ss='+encodeURIComponent(x.name), target:'_blank', rel:'noopener'}, 'Booking'),
+        h('a',{href:'https://www.agoda.com/vi-vn/search?textToSearch='+encodeURIComponent(x.name), target:'_blank', rel:'noopener'}, 'Agoda'),
+        x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
+        h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình'))));
+  }
+}
+/* Prefill from URL ?d=... */
+try { const p = new URLSearchParams(location.search); if (p.get('d')) $('#dest').value = p.get('d'); if (p.get('a')) $('#area').value = p.get('a'); } catch(e){}
+})();
+</script>
+</body>
+</html>
