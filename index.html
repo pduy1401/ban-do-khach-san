@@ -222,7 +222,7 @@ const distLabel =(d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈
 /* Real prices: TripAdvisor's price comparison (Agoda, Booking.com, Trip.com…) via Xotelo.
    Xotelo sends no CORS header, so the page calls our own relay (proxy/worker.js on Cloudflare). */
 const PRICE_API = (()=>{
-  let v = ''; // the deployed relay, e.g. https://ban-do-gia.<tên>.workers.dev
+  let v = 'https://ban-do-gia.mail-tracker-backend.workers.dev'; // the deployed relay (proxy/worker.js)
   try { const a = new URLSearchParams(location.search).get('api'); if (a && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(a)) v = a; } catch(e){}
   return v.replace(/\/+$/,'');
 })();
