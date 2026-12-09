@@ -357,6 +357,16 @@ async function osrmTable(hotels, dests){
   }
   return out;
 }
+const ROUTE_COLORS = ['#1a73e8','#e2583f','#8a5bd6','#1f8a4c','#dd4f8a','#ef7d2a'];
+let routeToken = 0; const routeCache = new Map();
+async function fetchRoute(a, b){
+  const key = a.lat.toFixed(5)+','+a.lng.toFixed(5)+'|'+b.lat.toFixed(5)+','+b.lng.toFixed(5);
+  if (routeCache.has(key)) return routeCache.get(key);
+  const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=false`;
+  const r = await fetch(url); if (!r.ok) throw new Error('route');
+  const j = await r.json(); if (j.code!=='Ok' || !j.routes || !j.routes[0]) throw new Error('route');
+  const geo = j.routes[0].geometry; routeCache.set(key, geo); return geo;
+}
 function hav(a,b){ const R=6371,t=x=>x*Math.PI/180; const dl=t(b.lat-a.lat), dg=t(b.lng-a.lng); const s=Math.sin(dl/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dg/2)**2; return 2*R*Math.asin(Math.sqrt(s)); }
 
 /* Search flow */
@@ -458,7 +468,22 @@ function select(id, fromMap){
   const pin = document.getElementById('pin-'+id); if (pin) pin.classList.add('hl');
   document.querySelectorAll('.hotel').forEach(c=>c.classList.toggle('hl', c.dataset.id===id));
   const x = S.hotels.find(z=>z.id===id); if (!x) return;
-  for (const d of S.dests){ L.polyline([[x.lat,x.lng],[d.lat,d.lng]],{color:'#e2583f', weight:2.5, dashArray:'7 6', opacity:.8}).addTo(routeLayer); }
+  // Draw the real road route (OSRM) from the hotel to each destination; dashed straight line only while loading or if routing fails.
+  const token = ++routeToken;
+  S.dests.forEach((d,i)=>{
+    const tmp = L.polyline([[x.lat,x.lng],[d.lat,d.lng]],{color:'#e2583f', weight:2, dashArray:'7 6', opacity:.5}).addTo(routeLayer);
+    const dd = x.dist[i];
+    if (dd && (dd.air || dd.est)) return;
+    fetchRoute(x, d).then(geo=>{
+      if (token!==routeToken || !geo) return;
+      routeLayer.removeLayer(tmp);
+      const latlngs = geo.coordinates.map(c=>[c[1],c[0]]);
+      L.polyline(latlngs,{color:'#fff', weight:8, opacity:.9}).addTo(routeLayer);
+      const line = L.polyline(latlngs,{color: ROUTE_COLORS[i%ROUTE_COLORS.length], weight:5, opacity:.95}).addTo(routeLayer);
+      const md = MODES[S.mode];
+      line.bindTooltip('→ '+esc(d.name)+': '+esc(distLabel(dd, md, S.mode)), {sticky:true});
+    }).catch(()=>{});
+  });
   if (!fromMap){ const m=S.markers.get(id); if (m){ cluster.zoomToShowLayer(m, ()=>{ m.openPopup(); }); } }
   else { const card=document.querySelector('.hotel[data-id="'+id+'"]'); if (card) card.scrollIntoView({behavior:'smooth', block:'center'}); }
 }
