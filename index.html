@@ -127,6 +127,7 @@ a{color:var(--accent)}
         <span class="status" id="status"></span>
       </div>
     </form>
+    <div id="resolved" class="note" style="margin-top:8px;display:grid;gap:3px"></div>
   </section>
 
   <div class="layout">
@@ -194,12 +195,21 @@ const S = {dests:[], hotels:[], markers:new Map(), selected:null, mode};
 
 /* Geocoding (Nominatim, 1 request/second) */
 async function geocode(q){
-  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=vi&q=' + encodeURIComponent(q);
-  const r = await fetch(url, {headers:{'Accept':'application/json'}});
-  if (!r.ok) throw new Error('geocode');
-  const j = await r.json();
-  if (!j.length) return null;
-  return {name:q, label:j[0].display_name, lat:+j[0].lat, lng:+j[0].lon};
+  // Vietnam first (most trips here), then worldwide; prefer tourist places over random same-name stops.
+  const pick = j => {
+    if (!j.length) return null;
+    const pref = j.find(r=>r.category==='tourism' || r.category==='leisure' || r.category==='natural' || r.category==='place' || r.category==='boundary') || j[0];
+    return {name:q, label:pref.display_name, lat:+pref.lat, lng:+pref.lon};
+  };
+  for (const cc of ['&countrycodes=vn', '']){
+    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=vi' + cc + '&q=' + encodeURIComponent(q);
+    const r = await fetch(url, {headers:{'Accept':'application/json'}});
+    if (!r.ok) throw new Error('geocode');
+    const got = pick(await r.json());
+    if (got) return got;
+    await sleep(1100);
+  }
+  return null;
 }
 
 /* Hotels: Overpass first (fast, complete), Nominatim bounded search as fallback */
@@ -310,6 +320,10 @@ $('#f').addEventListener('submit', async e=>{
     let area=null;
     if (areaQ){ setSt('Đang tìm khu vực ưu tiên…'); area = await geocode(areaQ); if (area) centers = [area]; else toast('Không tìm thấy khu vực: '+areaQ); await sleep(1100); }
     S.dests = dests; S.area = area;
+    const rs = $('#resolved'); rs.textContent='';
+    for (const d of dests) rs.append(h('div',{}, h('b',{text:d.name}), ' → đã định vị: ' + d.label));
+    if (area) rs.append(h('div',{}, h('b',{text:'Khu vực ưu tiên'}), ' → ' + area.label));
+    rs.append(h('div',{text:'Nếu định vị sai, gõ rõ hơn kèm tên tỉnh/thành, ví dụ "Bà Nà Hills, Đà Nẵng".'}));
     drawDests();
     setSt('Đang lấy danh sách chỗ ở từ OpenStreetMap (bán kính '+radius+' km)…');
     const got = await fetchHotels(centers, radius, types, setSt);
