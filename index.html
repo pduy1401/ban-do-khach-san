@@ -235,6 +235,7 @@ function nameScore(q, name){
   for (const t of qt){ if (nt.some(n=>n.startsWith(t)||t.startsWith(n))) s += 2; else s -= 1; }
   const qs = qn.replace(/\s+/g,''), ns = nn.replace(/\s+/g,'');
   if (qs && (ns===qs)) s += 8; else if (qs && (ns.startsWith(qs) || qs.startsWith(ns) && ns.length>=4)) s += 5; else if (qs && ns.includes(qs)) s += 3;
+  s -= Math.max(0, ns.length - qs.length) * 0.1; // prefer the shortest name that still matches ("Phường Hội An" over "Phường Hội An Tây")
   return s;
 }
 async function nominatim(q, vnOnly){
@@ -264,7 +265,9 @@ async function photonVN(q){
   const score = f => {
     const p = f.properties||{};
     let s = nameScore(q, p.name||'');
-    if (['attraction','theme_park','viewpoint','beach','historic','city','town','village','suburb','island','peak','national_park','zoo','museum'].includes(p.osm_value)) s += 1;
+    if (['attraction','theme_park','zoo','museum','national_park'].includes(p.osm_value)) s += 4;
+    else if (['viewpoint','beach','historic','city','town','village','suburb','island','peak'].includes(p.osm_value)) s += 2;
+    if (p.osm_value==='golf_course' || p.osm_value==='hotel' || p.osm_value==='restaurant') s -= 1;
     if (p.osm_value==='bus_stop' || p.osm_value==='tram_stop' || p.osm_key==='highway') s -= 2;
     return s;
   };
