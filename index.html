@@ -88,6 +88,13 @@ a{color:var(--accent)}
 .filters{display:grid;gap:8px}
 .filters input{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:9px 12px;font-size:14px;width:100%}
 .chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);font-weight:600}
+.pbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--ink-2)}
+.pchip{font-size:13px;font-weight:700;border-radius:10px;padding:4px 9px;background:var(--surface-2);color:var(--ink);white-space:nowrap}
+.pchip small{font-weight:600;color:var(--ink-2);font-size:11px;margin-right:3px}
+.pchip.best{background:var(--good-soft);color:var(--good);box-shadow:inset 0 0 0 1.5px rgba(31,138,76,.35)}
+.pchip.best small{color:var(--good)}
+.tag.ta{background:#e3f3ea;color:#1f6f43}
+#priceNote:empty{display:none}
 </style>
 </head>
 <body>
@@ -149,7 +156,7 @@ a{color:var(--accent)}
           <label class="chk"><input type="checkbox" id="inView"> Chỉ hiện chỗ đang thấy trên bản đồ</label>
           <select id="sort" class="btn" style="padding:7px 12px">
             <option value="sum">Gần tất cả điểm nhất</option>
-            <option value="price">Giá ước tính thấp trước</option>
+            <option value="price">Giá thấp trước</option>
             <option value="name">Theo tên</option>
           </select>
           <select id="band" class="btn" style="padding:7px 12px">
@@ -159,7 +166,8 @@ a{color:var(--accent)}
             <option value="high">Cao cấp: trên 1,5 triệu</option>
           </select>
         </div>
-        <div class="note">Giá là <b>khoảng ước tính theo loại chỗ ở và số sao</b> (OpenStreetMap không lưu giá). Giá thật: bấm <b>Xem giá Agoda, Booking…</b> để mở bảng giá của Google Maps cho đúng khách sạn đó, gồm giá Agoda, trang chính thức và các trang khác.</div>
+        <div class="note status" id="priceNote"></div>
+        <div class="note" id="priceHelp">Giá là <b>khoảng ước tính theo loại chỗ ở và số sao</b> (OpenStreetMap không lưu giá). Giá thật: bấm <b>Xem giá Agoda, Booking…</b> để mở bảng giá của Google Maps cho đúng khách sạn đó, gồm giá Agoda, trang chính thức và các trang khác.</div>
         <div class="note" id="modeNote"></div>
       </div>
       <div class="head" id="head" style="display:none"><b>Chỗ ở tìm thấy</b><span id="count"></span></div>
@@ -210,6 +218,169 @@ function priceBand(x){
 function nights(){ const a=$('#cin').value, b=$('#cout').value; if(!a||!b) return 0; const n=Math.round((new Date(b)-new Date(a))/864e5); return n>0?n:0; }
 function bookingUrl(name){ const u=new URL('https://www.booking.com/searchresults.vi.html'); u.searchParams.set('ss', name); const a=$('#cin').value, b=$('#cout').value; if(a&&b&&nights()){ u.searchParams.set('checkin',a); u.searchParams.set('checkout',b); } u.searchParams.set('group_adults', $('#adults').value); u.searchParams.set('no_rooms','1'); return u.toString(); }
 const distLabel =(d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈ '+fmtKm(d.km)+' · ≈ '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name+' (ước tính, điểm này nằm xa đường ô tô)' : fmtKm(d.km)+' · '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name);
+
+/* Real prices: TripAdvisor's price comparison (Agoda, Booking.com, Trip.com…) via Xotelo.
+   Xotelo sends no CORS header, so the page calls our own relay (proxy/worker.js on Cloudflare). */
+const PRICE_API = (()=>{
+  let v = ''; // the deployed relay, e.g. https://ban-do-gia.<tên>.workers.dev
+  try { const a = new URLSearchParams(location.search).get('api'); if (a && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(a)) v = a; } catch(e){}
+  return v.replace(/\/+$/,'');
+})();
+// TripAdvisor city ids (checked by hand); reach = how far (km) from the centre the city's hotel list goes.
+const TA_CITIES = [
+  {key:'g298085', name:'Đà Nẵng', lat:16.0544, lng:108.2022, reach:25},
+  {key:'g298082', name:'Hội An', lat:15.8801, lng:108.3380, reach:10},
+  {key:'g293924', name:'Hà Nội', lat:21.0285, lng:105.8542, reach:22},
+  {key:'g293925', name:'TP. Hồ Chí Minh', lat:10.7769, lng:106.7009, reach:25},
+  {key:'g293926', name:'Huế', lat:16.4637, lng:107.5909, reach:15},
+  {key:'g293928', name:'Nha Trang', lat:12.2388, lng:109.1967, reach:15},
+  {key:'g293922', name:'Đà Lạt', lat:11.9404, lng:108.4583, reach:15},
+  {key:'g469418', name:'Phú Quốc', lat:10.2270, lng:103.9637, reach:30},
+  {key:'g311304', name:'Sa Pa', lat:22.3364, lng:103.8438, reach:15},
+  {key:'g303946', name:'Vũng Tàu', lat:10.3460, lng:107.0843, reach:12},
+  {key:'g303945', name:'Ninh Bình', lat:20.2506, lng:105.9745, reach:20},
+  {key:'g303942', name:'Cần Thơ', lat:10.0452, lng:105.7469, reach:15}
+];
+const P = {gen:0, fx:0, rates:new Map(), queue:[], active:0, matched:0, added:0, cities:[]};
+function lsGet(k, maxAge){ try { const o = JSON.parse(localStorage.getItem(k)); if (o && Date.now()-o.t < maxAge) return o.v; } catch(e){} return null; }
+function lsSet(k, v){ try { localStorage.setItem(k, JSON.stringify({t:Date.now(), v})); } catch(e){ /* storage full: keep in memory only */ } }
+const fmtVnd = v => Math.round(v/1000).toLocaleString('vi-VN') + '.000 ₫';
+async function getFx(){
+  if (P.fx) return P.fx;
+  const c = lsGet('bdks.fx', 864e5); if (c) return (P.fx = c);
+  try { const r = await fetch('https://open.er-api.com/v6/latest/USD'); const j = await r.json(); const v = j && j.rates && j.rates.VND; if (v > 1000){ lsSet('bdks.fx', v); return (P.fx = v); } } catch(e){}
+  return (P.fx = 26000);
+}
+async function apiGet(path, params){
+  const u = new URL(PRICE_API + '/' + path);
+  for (const [k,v] of Object.entries(params)) u.searchParams.set(k, v);
+  for (let attempt=0; attempt<2; attempt++){
+    try { const r = await fetch(u); if (r.ok){ const j = await r.json(); if (!j.error && j.result) return j.result; } } catch(e){}
+    await sleep(800);
+  }
+  return null;
+}
+// Whole hotel list of one TripAdvisor city (most popular first, at most 4,000), kept on the phone for 7 days.
+async function taCityList(city, gen, onProgress){
+  const ck = 'bdks.ta.' + city.key;
+  const cached = lsGet(ck, 7*864e5); if (cached) return cached;
+  const page = off => apiGet('list', {location_key:city.key, limit:100, offset:off, sort:'popularity'});
+  const first = await page(0); if (!first) return [];
+  const pages = Math.min(40, Math.ceil((first.total_count||0)/100));
+  const out = [first.list||[]]; let next = 1, done = 1;
+  onProgress(done, pages);
+  const worker = async ()=>{ while (next < pages && gen===P.gen){ const p = next++; const r = await page(p*100); out[p] = (r && r.list) || []; done++; onProgress(done, pages); } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (gen!==P.gen) return null;
+  const list = out.flat().filter(t=>t && t.key && t.geo && isFinite(t.geo.latitude) && isFinite(t.geo.longitude))
+    .map(t=>[t.key, t.name, +(+t.geo.latitude).toFixed(6), +(+t.geo.longitude).toFixed(6), t.review_summary ? t.review_summary.rating : null, t.review_summary ? t.review_summary.count : 0, t.accommodation_type||'Hotel']);
+  lsSet(ck, list);
+  return list;
+}
+const taObj = t => ({key:t[0], name:t[1], rating:t[4], count:t[5], kind:t[6]});
+// Words that say nothing about which hotel it is.
+const GENERIC = new Set('hotel hotels khach san homestay home stay villa villas resort hostel apartment apartments apartment boutique and spa the of nha nghi can ho inn house suites suite residence by da nang danang hoi an hoian ha noi hanoi saigon sai gon hcm city view beach'.split(' '));
+const coreTokens = s => norm(s).replace(/[^a-z0-9]+/g,' ').split(' ').filter(t=>t.length>1 && !GENERIC.has(t));
+function nameSim(a, b){
+  const A = coreTokens(a), B = coreTokens(b);
+  if (!A.length || !B.length){ const sa = norm(a).replace(/[^a-z0-9]/g,''), sb = norm(b).replace(/[^a-z0-9]/g,''); return sa && sa===sb ? 1 : 0; }
+  const sa = A.join(''), sb = B.join('');
+  if (sa===sb || (sa.length>=4 && sb.includes(sa)) || (sb.length>=4 && sa.includes(sb))) return 1;
+  const setB = new Set(B); let k = 0; for (const t of A) if (setB.has(t)) k++;
+  return k / Math.max(A.length, B.length);
+}
+// Pair each OpenStreetMap place with its TripAdvisor listing: same spot (≤ 400 m) and a similar name.
+function matchTA(hotels, ta){
+  const used = new Set(hotels.filter(x=>x.ta).map(x=>x.ta.key));
+  const grid = new Map(), cell = v => Math.floor(v*200); // ~550 m cells
+  for (const t of ta){ const k = cell(t[2])+':'+cell(t[3]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); }
+  for (const x of hotels){
+    if (x.ta) continue;
+    const cy = cell(x.lat), cx = cell(x.lng); let best = null, bs = -1;
+    for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) for (const t of grid.get((cy+i)+':'+(cx+j))||[]){
+      if (used.has(t[0])) continue;
+      const d = hav(x, {lat:t[2], lng:t[3]})*1000; if (d > 400) continue;
+      const s = nameSim(x.name, t[1]); if (!(s >= 0.5 || (d <= 60 && s >= 0.34))) continue;
+      const sc = s - d/4000; if (sc > bs){ bs = sc; best = t; }
+    }
+    if (best){ used.add(best[0]); x.ta = taObj(best); }
+  }
+  return used;
+}
+const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function stayDates(){
+  const a = $('#cin').value, b = $('#cout').value;
+  if (a && b && b > a) return {a, b, def:false};
+  const d = new Date(); d.setDate(d.getDate()+1); const a2 = ymd(d); d.setDate(d.getDate()+1);
+  return {a:a2, b:ymd(d), def:true};
+}
+const rateKey = (x, sd) => x.ta.key+'|'+sd.a+'|'+sd.b;
+const rateOf = x => x.ta ? (P.rates.get(rateKey(x, stayDates())) || null) : null;
+const realPrice = x => { const r = rateOf(x); return r && r.st==='ok' ? r.min : null; };
+const bandOf = x => { const p = realPrice(x); return p==null ? x.price.band : p < 500000 ? 'cheap' : p <= 1500000 ? 'mid' : 'high'; };
+function queueRates(list){
+  if (!PRICE_API) return;
+  const sd = stayDates();
+  for (const x of list){
+    if (!x || !x.ta) continue;
+    const k = rateKey(x, sd), r = P.rates.get(k);
+    if (r && (r.st!=='err' || Date.now()-r.t < 60000)) continue; // a failed price is retried after a minute, not in a loop
+    P.rates.set(k, {st:'loading'}); P.queue.push({x, k, sd}); refreshPrice(x);
+  }
+  pumpRates();
+}
+function pumpRates(){
+  while (P.active < 5 && P.queue.length){
+    const job = P.queue.shift(); P.active++;
+    (async ()=>{
+      const fx = await getFx();
+      const r = await apiGet('rates', {hotel_key:job.x.ta.key, chk_in:job.sd.a, chk_out:job.sd.b, currency:'USD'});
+      let v;
+      if (!r) v = {st:'err', t:Date.now()};
+      else {
+        const list = (r.rates||[]).filter(z=>z && z.rate > 0).map(z=>({name:String(z.name||z.code).replace(/^(Agoda|Booking)\.com$/i,'$1'), vnd:Math.round(z.rate*fx/1000)*1000})).sort((p,q)=>p.vnd-q.vnd);
+        v = list.length ? {st:'ok', list, min:list[0].vnd} : {st:'none'};
+      }
+      P.rates.set(job.k, v); refreshPrice(job.x);
+    })().catch(()=>{ P.rates.set(job.k, {st:'err', t:Date.now()}); refreshPrice(job.x); }).finally(()=>{
+      P.active--; pumpRates();
+      if (!P.active && !P.queue.length && ($('#sort').value==='price' || $('#band').value)) renderList();
+    });
+  }
+}
+function priceBox(x){
+  const box = h('div',{class:'pbox', 'data-pid':x.id});
+  const r = rateOf(x), sd = stayDates();
+  const est = () => [h('span',{class:'tag price', text:x.price.label}), ' '];
+  if (x.ta && x.ta.rating) box.append(h('span',{class:'tag ta', text:'TripAdvisor ★ '+String(x.ta.rating).replace('.',',')+(x.ta.count ? ' · '+x.ta.count.toLocaleString('vi-VN')+' đánh giá' : '')}));
+  if (r && r.st==='ok'){
+    const main = r.list.filter(z=>/agoda|booking/i.test(z.name));
+    const pick = main.slice();
+    for (const z of r.list){ if (pick.length >= 4) break; if (!pick.includes(z) && (z===r.list[0] || pick.length < 3)) pick.push(z); }
+    pick.sort((p,q)=>p.vnd-q.vnd);
+    for (const z of pick) box.append(h('span',{class:'pchip num'+(z.vnd===r.min?' best':'')}, h('small',{text:z.name}), fmtVnd(z.vnd)));
+    box.append(h('span',{class:'note', text:'/đêm · '+(sd.def ? 'giá đêm mai (chưa chọn ngày)' : 'ngày '+sd.a.slice(8)+'/'+sd.a.slice(5,7)+' → '+sd.b.slice(8)+'/'+sd.b.slice(5,7))+' · qua TripAdvisor, quy từ USD'}));
+  } else if (r && r.st==='loading'){
+    box.append(h('span',{class:'spin'}), ' Đang lấy giá Agoda, Booking…');
+  } else if (r && r.st==='none'){
+    box.append(...est(), h('span',{class:'note', text:'Chưa có giá online cho ngày này (có thể hết phòng), giá trên là ước tính'}));
+  } else if (r && r.st==='err'){
+    box.append(...est(), h('span',{class:'note', text:'Chưa lấy được giá thật lúc này, giá trên là ước tính'}));
+  } else {
+    box.append(...est(), h('span',{class:'note', text: x.ta ? 'đang chờ lấy giá thật…' : 'ước tính theo loại'+(x.stars?' và sao':'')+', giá thật: bấm Xem giá'}));
+  }
+  return box;
+}
+function refreshPrice(x){
+  const old = document.querySelector('.pbox[data-pid="'+CSS.escape(x.id)+'"]');
+  if (old){ if (!x.price) x.price = priceBand(x); old.replaceWith(priceBox(x)); }
+}
+// Ask for prices only for the cards that come into view.
+const seenIO = ('IntersectionObserver' in window) ? new IntersectionObserver(es=>{
+  const xs = [];
+  for (const e of es) if (e.isIntersecting){ const x = S.hotels.find(z=>z.id===e.target.dataset.id); if (x) xs.push(x); seenIO.unobserve(e.target); }
+  if (xs.length) queueRates(xs);
+}, {rootMargin:'300px'}) : null;
 
 /* Map */
 const map = L.map('map', {zoomControl:true}).setView([16.06, 108.22], 11);
@@ -400,6 +571,8 @@ $('#f').addEventListener('submit', async e=>{
   if (!types.length){ toast('Chọn ít nhất một loại chỗ ở.'); return; }
   const radius = +$('#radius').value, limit = +$('#limit').value, areaQ = $('#area').value.trim();
   busy=true; $('#go').disabled=true; const st=$('#status');
+  // Stop the price loading of the previous search; prices not fetched yet are forgotten so they can be asked again.
+  P.gen++; for (const j of P.queue) P.rates.delete(j.k); P.queue.length = 0; P.matched = 0; P.added = 0; $('#priceNote').textContent = '';
   const setSt = (t)=>{ st.textContent=''; st.append(h('span',{class:'spin'}), t); };
   try {
     setSt('Đang tìm vị trí các điểm đến…');
@@ -432,32 +605,79 @@ $('#f').addEventListener('submit', async e=>{
     hotels = hotels.slice(0, limit);
     if (!hotels.length) throw new Error('Không có chỗ ở nào có tên trong bán kính này. Tăng bán kính hoặc bỏ bớt lọc loại.');
     setSt('Đang tính đường đi thật cho '+hotels.length+' chỗ tới '+dests.length+' điểm…');
-    let table = new Map();
-    try { table = await osrmTable(hotels, dests); } catch(err){ toast('Dịch vụ tính đường đi đang bận, tạm hiển thị khoảng cách đường chim bay.'); }
-    hotels.forEach(x=>{
-      const row = table.get(x.id);
-      x.dist = dests.map((d,i)=>{
-        const air = hav(x,d);
-        const r = row && row[i];
-        if (!r) return {to:d.name, km:air, minutes:NaN, air:true};
-        // OSRM snaps a destination on a mountain top or private road to a disconnected segment and returns absurd routes: fall back to an estimate.
-        if (!isFinite(r.km) || r.km > Math.max(air*3, air+25)) return {to:d.name, km:air*1.3, minutes:air*1.3/40*60, est:true};
-        return r;
-      });
-      x.sum = x.dist.reduce((s,d)=>s+(isFinite(d.km)?d.km:0),0);
-    });
-    S.hotels = hotels; S.selected=null;
+    if (!(await computeDist(hotels))) toast('Dịch vụ tính đường đi đang bận, tạm hiển thị khoảng cách đường chim bay.');
+    S.hotels = hotels; S.selected=null; S.refPt = ref; S.src = got.src; S.total = total; S.limit = limit;
     drawHotels();
     $('#filters').style.display=''; $('#head').style.display='';
-    $('#count').textContent = (total>limit ? ('hiện '+hotels.length+' / '+total+' chỗ gần nhất, tăng "Số chỗ tối đa" để xem thêm') : (hotels.length+' chỗ')) + ' · nguồn ' + got.src;
+    updateCount();
     renderList();
     st.textContent='Xong. Bấm vào chỗ ở để xem đường đi trên bản đồ.';
     const b = L.latLngBounds([...dests, ...hotels].map(p=>[p.lat,p.lng])); map.fitBounds(b.pad(0.08));
+    startPrices();
   } catch(err){
     st.textContent = (err && err.message && !/overpass|osrm|geocode|fetch/i.test(err.message)) ? err.message : 'Không lấy được dữ liệu lúc này (dịch vụ miễn phí có thể đang quá tải). Thử lại sau một phút hoặc giảm bán kính.';
   } finally { busy=false; $('#go').disabled=false; }
 });
 
+// Road km + minutes from each place to every destination (OSRM). Returns false when routing failed.
+async function computeDist(hotels){
+  const dests = S.dests; let table = new Map(), ok = true;
+  try { table = await osrmTable(hotels, dests); } catch(err){ ok = false; }
+  hotels.forEach(x=>{
+    const row = table.get(x.id);
+    x.dist = dests.map((d,i)=>{
+      const air = hav(x,d);
+      const r = row && row[i];
+      if (!r) return {to:d.name, km:air, minutes:NaN, air:true};
+      // OSRM snaps a destination on a mountain top or private road to a disconnected segment and returns absurd routes: fall back to an estimate.
+      if (!isFinite(r.km) || r.km > Math.max(air*3, air+25)) return {to:d.name, km:air*1.3, minutes:air*1.3/40*60, est:true};
+      return r;
+    });
+    x.sum = x.dist.reduce((s,d)=>s+(isFinite(d.km)?d.km:0),0);
+  });
+  return ok;
+}
+function updateCount(){
+  const n = S.hotels.length, osm = n - P.added;
+  $('#count').textContent = (S.total>S.limit ? ('hiện '+osm+' / '+S.total+' chỗ OpenStreetMap gần nhất') : (osm+' chỗ OpenStreetMap')) + (P.added ? ' + '+P.added+' chỗ từ TripAdvisor' : '') + ' · ' + (P.matched+P.added ? (P.matched+P.added)+' chỗ có giá thật' : 'nguồn '+S.src);
+}
+// After the list is on screen: load TripAdvisor hotels of the nearby cities, pair them with ours, add the ones OpenStreetMap lacks.
+async function startPrices(){
+  const gen = ++P.gen; P.matched = 0; P.added = 0;
+  if (!PRICE_API) return;
+  const pn = $('#priceNote'); const say = t => { if (gen===P.gen){ pn.textContent=''; pn.append(h('span',{class:'spin'}), t); } };
+  const centers = S.area ? [S.area] : S.dests, radius = +$('#radius').value;
+  const cities = TA_CITIES.filter(c=>centers.some(p=>hav(p,c) <= c.reach + radius));
+  if (!cities.length){ pn.textContent = 'Khu vực này chưa có nguồn giá TripAdvisor, đang hiện giá ước tính. Bấm "Xem giá Agoda, Booking…" ở từng chỗ để xem giá thật.'; return; }
+  getFx();
+  const seen = new Set(), all = [];
+  for (const c of cities){
+    say('Đang tải giá thật từ TripAdvisor ('+c.name+')…');
+    const list = await taCityList(c, gen, (d,n)=>say('Đang tải giá thật từ TripAdvisor ('+c.name+') '+d+'/'+n+'…'));
+    if (gen!==P.gen) return;
+    for (const t of list||[]) if (!seen.has(t[0])){ seen.add(t[0]); all.push(t); }
+  }
+  if (!all.length){ pn.textContent = 'Chưa kết nối được nguồn giá, đang hiện giá ước tính. Thử tìm lại sau một phút.'; return; }
+  const used = matchTA(S.hotels, all);
+  P.matched = S.hotels.filter(x=>x.ta).length;
+  updateCount(); renderList();
+  // TripAdvisor places that OpenStreetMap does not have, inside the same circles.
+  const types = [...document.querySelectorAll('#types input:checked')].map(i=>i.value);
+  const kindOf = t => /motel/i.test(t[6]) ? 'motel' : 'hotel';
+  const extras = all.filter(t=>!used.has(t[0]) && types.includes(kindOf(t)) && centers.some(c=>hav({lat:t[2],lng:t[3]}, c) <= radius*1.05))
+    .map(t=>({id:'ta'+t[0], name:t[1], type:kindOf(t), addr:'', lat:t[2], lng:t[3], ta:taObj(t), fromTA:true, ref:hav({lat:t[2],lng:t[3]}, S.refPt)}))
+    .sort((p,q)=>p.ref-q.ref).slice(0, S.limit);
+  if (extras.length){
+    say('Đang thêm '+extras.length+' chỗ có trên TripAdvisor và tính đường đi…');
+    await computeDist(extras);
+    if (gen!==P.gen) return;
+    for (const x of extras){ S.hotels.push(x); x.idx = S.hotels.length; addMarker(x); }
+    P.added = extras.length;
+    updateCount(); renderList();
+  }
+  const fx = Math.round(await getFx());
+  if (gen===P.gen) pn.textContent = 'Có giá thật cho '+(P.matched+P.added)+' chỗ · 1 USD = '+fx.toLocaleString('vi-VN')+' ₫. Giá có thể lệch chút khi đặt, bấm "Xem giá Agoda, Booking…" để kiểm tra.';
+}
 function drawDests(){
   destLayer.clearLayers();
   for (const d of S.dests){
@@ -470,17 +690,21 @@ function drawDests(){
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function drawHotels(){
   cluster.clearLayers(); S.markers.clear(); routeLayer.clearLayers();
-  S.hotels.forEach((x,i)=>{ x.idx=i+1;
-    const icon = L.divIcon({className:'', html:'<div class="hotel-pin" id="pin-'+x.id+'">'+x.idx+'</div>', iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
-    const m = L.marker([x.lat,x.lng],{icon});
-    m.bindPopup(()=>popupHtml(x));
-    m.on('click', ()=>select(x.id, true));
-    S.markers.set(x.id, m); cluster.addLayer(m);
-  });
+  S.hotels.forEach((x,i)=>{ x.idx=i+1; addMarker(x); });
+}
+function addMarker(x){
+  const icon = L.divIcon({className:'', html:'<div class="hotel-pin" id="pin-'+x.id+'">'+x.idx+'</div>', iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
+  const m = L.marker([x.lat,x.lng],{icon});
+  m.bindPopup(()=>popupHtml(x));
+  m.on('click', ()=>select(x.id, true));
+  S.markers.set(x.id, m); cluster.addLayer(m);
 }
 function popupHtml(x){
   const md = MODES[S.mode];
-  return '<b>'+x.idx+'. '+esc(x.name)+'</b><br><span style="color:#5d6b76">'+esc(TYPE_VI[x.type]||x.type)+(x.stars?' · '+esc(x.stars)+' sao':'')+(x.addr?' · '+esc(x.addr):'')+'</span><br>' +
+  const r = rateOf(x);
+  const price = r && r.st==='ok' ? '<br><span style="color:#1f8a4c">Giá thấp nhất: <b>'+esc(fmtVnd(r.min))+'</b>/đêm ('+esc(r.list[0].name)+')</span>' +
+      r.list.filter(z=>/agoda|booking/i.test(z.name)).map(z=>'<br>'+esc(z.name)+': <b>'+esc(fmtVnd(z.vnd))+'</b>').join('') : '';
+  return '<b>'+x.idx+'. '+esc(x.name)+'</b><br><span style="color:#5d6b76">'+esc(TYPE_VI[x.type]||x.type)+(x.stars?' · '+esc(x.stars)+' sao':'')+(x.addr?' · '+esc(x.addr):'')+(x.fromTA?' · nguồn TripAdvisor':'')+'</span>' + price + '<br>' +
     x.dist.map(d=>'→ '+esc(d.to)+': <b>'+esc(distLabel(d, md, S.mode))+'</b>').join('<br>');
 }
 function select(id, fromMap){
@@ -489,6 +713,7 @@ function select(id, fromMap){
   const pin = document.getElementById('pin-'+id); if (pin) pin.classList.add('hl');
   document.querySelectorAll('.hotel').forEach(c=>c.classList.toggle('hl', c.dataset.id===id));
   const x = S.hotels.find(z=>z.id===id); if (!x) return;
+  queueRates([x]);
   // Draw the real road route (OSRM) from the hotel to each destination; dashed straight line only while loading or if routing fails.
   const token = ++routeToken;
   S.dests.forEach((d,i)=>{
@@ -521,9 +746,15 @@ function renderList(){
   const q = $('#q').value.trim().toLowerCase(); const inView = $('#inView').checked; const b = map.getBounds();
   const band = $('#band').value;
   S.hotels.forEach(x=>{ if(!x.price) x.price = priceBand(x); });
-  let arr = S.hotels.filter(x=> (!q || (x.name+' '+x.addr).toLowerCase().includes(q)) && (!inView || b.contains([x.lat,x.lng])) && (!band || x.price.band===band));
+  let arr = S.hotels.filter(x=> (!q || (x.name+' '+x.addr).toLowerCase().includes(q)) && (!inView || b.contains([x.lat,x.lng])) && (!band || bandOf(x)===band));
   const sort = $('#sort').value;
-  if (sort==='name') arr.sort((a,c)=>a.name.localeCompare(c.name,'vi')); else if (sort==='price') arr.sort((a,c)=>(a.price.lo-c.price.lo)||(a.sum-c.sum)); else arr.sort((a,c)=>a.sum-c.sum);
+  // Price sort: places with a real price first (cheapest first), then the rest by estimate.
+  const pkey = x => { const p = realPrice(x); return p!=null ? p : 1e10 + x.price.lo*1000; };
+  if (sort==='name') arr.sort((a,c)=>a.name.localeCompare(c.name,'vi')); else if (sort==='price') arr.sort((a,c)=>(pkey(a)-pkey(c))||(a.sum-c.sum)); else arr.sort((a,c)=>a.sum-c.sum);
+  if (seenIO) seenIO.disconnect();
+  // Sorting or filtering by price needs the prices of every place that has one.
+  if (sort==='price' || band) queueRates(S.hotels.filter(x=>x.ta).slice(0, 200));
+  else queueRates(arr.filter(x=>x.ta).slice(0, 12)); // the top of the list is ready before the user scrolls to it
   if (!arr.length){ list.append(h('div',{class:'empty', text:'Không có chỗ nào khớp bộ lọc.'})); return; }
   for (const x of arr){
     const q2 = x.name + (x.addr ? ', '+x.addr : '');
@@ -535,19 +766,23 @@ function renderList(){
         h('span',{class:'km num', text: distLabel(d, md, S.mode)}),
         h('a',{href:'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(x.lat.toFixed(6)+','+x.lng.toFixed(6))+'&destination='+encodeURIComponent(destParam)+'&travelmode='+md.param, target:'_blank', rel:'noopener', onclick:e=>e.stopPropagation()}, 'Chỉ đường')));
     });
-    const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n');
-    list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
-      h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
-      h('div',{class:'sub'}, h('span',{class:'tag price', text:x.price.label}), ' ', h('span',{class:'note', text:'ước tính theo loại'+(x.stars?' và sao':'')+', giá thật: bấm Xem giá'})),
+    const copyText = ()=>{ const p = realPrice(x); return ['Nghỉ tại '+x.name, x.addr, p!=null ? 'Giá từ '+fmtVnd(p)+'/đêm' : '', ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n'); };
+    const card = h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
+      h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:(x.ta && /resort/i.test(x.ta.kind)) ? 'Resort' : (TYPE_VI[x.type]||x.type)})),
+      priceBox(x),
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
       dist,
       h('div',{class:'quick', onclick:e=>e.stopPropagation()},
         h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([x.name, (x.addr||'').split(', ').pop() || (S.dests[0] && S.dests[0].name), 'Việt Nam'].filter(Boolean).join(', ')), target:'_blank', rel:'noopener'}, 'Xem giá Agoda, Booking…'),
         h('a',{href:bookingUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Booking ('+nights()+' đêm)' : 'Booking'),
         x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
-        h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình'))));
+        h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình')));
+    list.append(card);
+    if (x.ta && seenIO) seenIO.observe(card);
   }
+  if (!seenIO) queueRates(arr.slice(0, 30));
 }
+if (PRICE_API) $('#priceHelp').innerHTML = 'Giá xanh là <b>giá thật mỗi đêm</b> trên Agoda, Booking.com, Trip.com… lấy từ bảng so sánh giá của TripAdvisor theo ngày nhận/trả phòng (chưa chọn ngày thì là giá đêm mai). Chỗ nào chưa có trên TripAdvisor thì hiện <b>giá ước tính</b> theo loại và số sao; bấm <b>Xem giá Agoda, Booking…</b> để xem giá trên Google Maps.';
 /* Prefill from URL ?d=... */
 try { const p = new URLSearchParams(location.search); if (p.get('d')) $('#dest').value = p.get('d'); if (p.get('a')) $('#area').value = p.get('a'); } catch(e){}
 })();
