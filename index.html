@@ -159,7 +159,7 @@ a{color:var(--accent)}
             <option value="high">Cao cấp: trên 1,5 triệu</option>
           </select>
         </div>
-        <div class="note">Giá là <b>khoảng ước tính theo loại chỗ ở và số sao</b> (OpenStreetMap không lưu giá). Giá thật theo đúng ngày bạn chọn: bấm Booking hoặc Agoda, nút đã gắn sẵn ngày và số người.</div>
+        <div class="note">Giá là <b>khoảng ước tính theo loại chỗ ở và số sao</b> (OpenStreetMap không lưu giá). Giá thật: bấm <b>Xem giá Agoda, Booking…</b> để mở bảng giá của Google Maps cho đúng khách sạn đó, gồm giá Agoda, trang chính thức và các trang khác.</div>
         <div class="note" id="modeNote"></div>
       </div>
       <div class="head" id="head" style="display:none"><b>Chỗ ở tìm thấy</b><span id="count"></span></div>
@@ -209,7 +209,6 @@ function priceBand(x){
 }
 function nights(){ const a=$('#cin').value, b=$('#cout').value; if(!a||!b) return 0; const n=Math.round((new Date(b)-new Date(a))/864e5); return n>0?n:0; }
 function bookingUrl(name){ const u=new URL('https://www.booking.com/searchresults.vi.html'); u.searchParams.set('ss', name); const a=$('#cin').value, b=$('#cout').value; if(a&&b&&nights()){ u.searchParams.set('checkin',a); u.searchParams.set('checkout',b); } u.searchParams.set('group_adults', $('#adults').value); u.searchParams.set('no_rooms','1'); return u.toString(); }
-function agodaUrl(name){ const u=new URL('https://www.agoda.com/vi-vn/search'); u.searchParams.set('textToSearch', name); const a=$('#cin').value; if(a&&nights()){ u.searchParams.set('checkIn',a); u.searchParams.set('los', String(nights())); } u.searchParams.set('rooms','1'); u.searchParams.set('adults', $('#adults').value); return u.toString(); }
 const distLabel =(d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈ '+fmtKm(d.km)+' · ≈ '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name+' (ước tính, điểm này nằm xa đường ô tô)' : fmtKm(d.km)+' · '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name);
 
 /* Map */
@@ -539,13 +538,12 @@ function renderList(){
     const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n');
     list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
       h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
-      h('div',{class:'sub'}, h('span',{class:'tag price', text:x.price.label}), ' ', h('span',{class:'note', text:'ước tính theo loại'+(x.stars?' và sao':'')+', giá thật xem Booking/Agoda'})),
+      h('div',{class:'sub'}, h('span',{class:'tag price', text:x.price.label}), ' ', h('span',{class:'note', text:'ước tính theo loại'+(x.stars?' và sao':'')+', giá thật: bấm Xem giá'})),
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
       dist,
       h('div',{class:'quick', onclick:e=>e.stopPropagation()},
-        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.lat.toFixed(6)+','+x.lng.toFixed(6)), target:'_blank', rel:'noopener'}, 'Google Maps'),
+        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.lat.toFixed(6)+','+x.lng.toFixed(6)), target:'_blank', rel:'noopener'}, 'Xem giá Agoda, Booking…'),
         h('a',{href:bookingUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Booking ('+nights()+' đêm)' : 'Booking'),
-        h('a',{href:agodaUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Agoda' : 'Agoda'),
         x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
         h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình'))));
   }
