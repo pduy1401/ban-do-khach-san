@@ -542,7 +542,7 @@ function renderList(){
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
       dist,
       h('div',{class:'quick', onclick:e=>e.stopPropagation()},
-        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.lat.toFixed(6)+','+x.lng.toFixed(6)), target:'_blank', rel:'noopener'}, 'Xem giá Agoda, Booking…'),
+        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([x.name, (x.addr||'').split(', ').pop() || (S.dests[0] && S.dests[0].name), 'Việt Nam'].filter(Boolean).join(', ')), target:'_blank', rel:'noopener'}, 'Xem giá Agoda, Booking…'),
         h('a',{href:bookingUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Booking ('+nights()+' đêm)' : 'Booking'),
         x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
         h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình'))));
