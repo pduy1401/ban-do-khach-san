@@ -66,6 +66,7 @@ a{color:var(--accent)}
 .hnum{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--sea-2);color:#fff;font-size:12px;font-weight:700;flex:0 0 auto}
 .tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
 .tag.star{background:#fff3d6;color:#9a6400}
+.tag.price{background:var(--bad-soft);color:var(--coral-2)}
 .sub{font-size:12.5px;color:var(--ink-2)}
 .dist{display:grid;gap:4px}
 .dist .d{display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap}
@@ -122,6 +123,9 @@ a{color:var(--accent)}
           <label><input type="checkbox" value="chalet">Villa / bungalow</label>
         </div>
       </div>
+      <label class="fld c4">Nhận phòng<input id="cin" type="date"></label>
+      <label class="fld c4">Trả phòng<input id="cout" type="date"></label>
+      <label class="fld c4">Số người lớn<select id="adults"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
       <div class="c12 row">
         <button type="submit" class="btn primary" id="go">Tìm trên bản đồ</button>
         <label class="chk"><input type="checkbox" id="abroad"> Tìm cả ngoài Việt Nam</label>
@@ -145,9 +149,17 @@ a{color:var(--accent)}
           <label class="chk"><input type="checkbox" id="inView"> Chỉ hiện chỗ đang thấy trên bản đồ</label>
           <select id="sort" class="btn" style="padding:7px 12px">
             <option value="sum">Gần tất cả điểm nhất</option>
+            <option value="price">Giá ước tính thấp trước</option>
             <option value="name">Theo tên</option>
           </select>
+          <select id="band" class="btn" style="padding:7px 12px">
+            <option value="">Mọi mức giá</option>
+            <option value="cheap">Tiết kiệm: dưới 500 nghìn</option>
+            <option value="mid">Tầm trung: 500 nghìn – 1,5 triệu</option>
+            <option value="high">Cao cấp: trên 1,5 triệu</option>
+          </select>
         </div>
+        <div class="note">Giá là <b>khoảng ước tính theo loại chỗ ở và số sao</b> (OpenStreetMap không lưu giá). Giá thật theo đúng ngày bạn chọn: bấm Booking hoặc Agoda, nút đã gắn sẵn ngày và số người.</div>
         <div class="note" id="modeNote"></div>
       </div>
       <div class="head" id="head" style="display:none"><b>Chỗ ở tìm thấy</b><span id="count"></span></div>
@@ -180,7 +192,25 @@ const TYPE_VI = {hotel:'Khách sạn', guest_house:'Nhà nghỉ / homestay', hos
 const MODES = {car:{name:'ô tô', param:'driving'}, moto:{name:'xe máy', param:'driving'}, bike:{name:'xe đạp', param:'bicycling'}, walk:{name:'đi bộ', param:'walking'}};
 let mode = localStorage.getItem('bdks.mode') || 'car';
 function estMin(km, carMin, m){ const car = isFinite(carMin) ? carMin : km/40*60; switch(m){ case 'moto': return km/33*60; case 'bike': return km/14*60; case 'walk': return km/4.8*60; default: return car; } }
-const distLabel = (d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈ '+fmtKm(d.km)+' · ≈ '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name+' (ước tính, điểm này nằm xa đường ô tô)' : fmtKm(d.km)+' · '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name);
+/* Price band estimate (OSM has no prices). Rough Vietnam 2026 nightly ranges by type and stars. */
+function priceBand(x){
+  const st = parseInt(x.stars,10);
+  let lo, hi;
+  if (x.type==='hostel'){ lo=150; hi=350; }
+  else if (x.type==='guest_house'){ lo=250; hi=600; }
+  else if (x.type==='motel'){ lo=250; hi=500; }
+  else if (x.type==='apartment'){ lo=500; hi=1200; }
+  else if (x.type==='chalet'){ lo=1000; hi=3000; }
+  else if (st>=5){ lo=2500; hi=6000; } else if (st===4){ lo=1200; hi=2500; } else if (st===3){ lo=600; hi=1300; } else if (st===2){ lo=350; hi=700; } else if (st===1){ lo=250; hi=450; }
+  else { lo=400; hi=900; }
+  const f = v => v>=1000 ? (v/1000).toLocaleString('vi-VN',{maximumFractionDigits:1})+' triệu' : v+' nghìn';
+  const band = hi<=500 ? 'cheap' : lo>=1500 ? 'high' : (lo<500 && hi>500) ? 'cheap' : 'mid';
+  return {lo, hi, band, label:'≈ '+f(lo)+' – '+f(hi)+'/đêm'};
+}
+function nights(){ const a=$('#cin').value, b=$('#cout').value; if(!a||!b) return 0; const n=Math.round((new Date(b)-new Date(a))/864e5); return n>0?n:0; }
+function bookingUrl(name){ const u=new URL('https://www.booking.com/searchresults.vi.html'); u.searchParams.set('ss', name); const a=$('#cin').value, b=$('#cout').value; if(a&&b&&nights()){ u.searchParams.set('checkin',a); u.searchParams.set('checkout',b); } u.searchParams.set('group_adults', $('#adults').value); u.searchParams.set('no_rooms','1'); return u.toString(); }
+function agodaUrl(name){ const u=new URL('https://www.agoda.com/vi-vn/search'); u.searchParams.set('textToSearch', name); const a=$('#cin').value; if(a&&nights()){ u.searchParams.set('checkIn',a); u.searchParams.set('los', String(nights())); } u.searchParams.set('rooms','1'); u.searchParams.set('adults', $('#adults').value); return u.toString(); }
+const distLabel =(d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈ '+fmtKm(d.km)+' · ≈ '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name+' (ước tính, điểm này nằm xa đường ô tô)' : fmtKm(d.km)+' · '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name);
 
 /* Map */
 const map = L.map('map', {zoomControl:true}).setView([16.06, 108.22], 11);
@@ -434,14 +464,19 @@ function select(id, fromMap){
 }
 $('#modeSeg').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; S.mode=b.dataset.m; localStorage.setItem('bdks.mode', S.mode); document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on', x===b)); renderList(); });
 document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on', x.dataset.m===S.mode));
-$('#q').addEventListener('input', renderList); $('#inView').addEventListener('change', renderList); $('#sort').addEventListener('change', renderList);
+$('#q').addEventListener('input', renderList); $('#inView').addEventListener('change', renderList); $('#sort').addEventListener('change', renderList); $('#band').addEventListener('change', renderList);
+$('#cin').addEventListener('change', ()=>{ const a=$('#cin').value; if(a && (!$('#cout').value || $('#cout').value<=a)){ const d=new Date(a); d.setDate(d.getDate()+1); $('#cout').value=d.toISOString().slice(0,10); } if(S.hotels.length) renderList(); });
+$('#cout').addEventListener('change', ()=>{ if(S.hotels.length) renderList(); }); $('#adults').addEventListener('change', ()=>{ if(S.hotels.length) renderList(); });
 function renderList(){
   const list = $('#list'); list.textContent='';
   const md = MODES[S.mode];
   $('#modeNote').textContent = S.mode==='car' ? 'Km và phút ô tô là đường đi thật do OSRM tính trên bản đồ đường OpenStreetMap, chưa tính kẹt xe.' : 'Km là đường đi thật; phút '+md.name+' quy đổi từ km (xe máy ~33 km/h, xe đạp ~14 km/h, đi bộ ~4,8 km/h).';
   const q = $('#q').value.trim().toLowerCase(); const inView = $('#inView').checked; const b = map.getBounds();
-  let arr = S.hotels.filter(x=> (!q || (x.name+' '+x.addr).toLowerCase().includes(q)) && (!inView || b.contains([x.lat,x.lng])));
-  if ($('#sort').value==='name') arr.sort((a,c)=>a.name.localeCompare(c.name,'vi')); else arr.sort((a,c)=>a.sum-c.sum);
+  const band = $('#band').value;
+  S.hotels.forEach(x=>{ if(!x.price) x.price = priceBand(x); });
+  let arr = S.hotels.filter(x=> (!q || (x.name+' '+x.addr).toLowerCase().includes(q)) && (!inView || b.contains([x.lat,x.lng])) && (!band || x.price.band===band));
+  const sort = $('#sort').value;
+  if (sort==='name') arr.sort((a,c)=>a.name.localeCompare(c.name,'vi')); else if (sort==='price') arr.sort((a,c)=>(a.price.lo-c.price.lo)||(a.sum-c.sum)); else arr.sort((a,c)=>a.sum-c.sum);
   if (!arr.length){ list.append(h('div',{class:'empty', text:'Không có chỗ nào khớp bộ lọc.'})); return; }
   for (const x of arr){
     const q2 = x.name + (x.addr ? ', '+x.addr : '');
@@ -454,12 +489,13 @@ function renderList(){
     const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n');
     list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
       h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
+      h('div',{class:'sub'}, h('span',{class:'tag price', text:x.price.label}), ' ', h('span',{class:'note', text:'ước tính theo loại'+(x.stars?' và sao':'')+', giá thật xem Booking/Agoda'})),
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
       dist,
       h('div',{class:'quick', onclick:e=>e.stopPropagation()},
         h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name)+'&query_place_id=&center='+x.lat+','+x.lng, target:'_blank', rel:'noopener'}, 'Google Maps'),
-        h('a',{href:'https://www.booking.com/searchresults.vi.html?ss='+encodeURIComponent(x.name), target:'_blank', rel:'noopener'}, 'Booking'),
-        h('a',{href:'https://www.agoda.com/vi-vn/search?textToSearch='+encodeURIComponent(x.name), target:'_blank', rel:'noopener'}, 'Agoda'),
+        h('a',{href:bookingUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Booking ('+nights()+' đêm)' : 'Booking'),
+        h('a',{href:agodaUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Agoda' : 'Agoda'),
         x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
         h('button',{type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(copyText()); toast('Đã sao chép, dán vào ô Ghi chú trong app Lịch trình.'); }catch(e){ toast('Không sao chép được.'); } }}, 'Sao chép để thêm vào lịch trình'))));
   }
