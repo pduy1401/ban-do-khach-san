@@ -124,6 +124,7 @@ a{color:var(--accent)}
       </div>
       <div class="c12 row">
         <button type="submit" class="btn primary" id="go">Tìm trên bản đồ</button>
+        <label class="chk"><input type="checkbox" id="abroad"> Tìm cả ngoài Việt Nam</label>
         <span class="status" id="status"></span>
       </div>
     </form>
@@ -194,28 +195,55 @@ map.on('moveend', ()=>{ if ($('#inView').checked) renderList(); });
 const S = {dests:[], hotels:[], markers:new Map(), selected:null, mode};
 
 /* Geocoding (Nominatim, 1 request/second) */
-async function geocode(q){
-  // Vietnam first (most trips here), then worldwide; prefer tourist places over random same-name stops.
-  const pick = j => {
-    if (!j.length) return null;
-    const pref = j.find(r=>r.category==='tourism' || r.category==='leisure' || r.category==='natural' || r.category==='place' || r.category==='boundary') || j[0];
-    return {name:q, label:pref.display_name, lat:+pref.lat, lng:+pref.lon};
+const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'d').toLowerCase();
+const PREF_CAT = new Set(['tourism','leisure','natural','place','boundary','historic']);
+async function nominatim(q, vnOnly){
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=vi' + (vnOnly?'&countrycodes=vn':'') + '&q=' + encodeURIComponent(q);
+  const r = await fetch(url, {headers:{'Accept':'application/json'}});
+  if (!r.ok) throw new Error('geocode');
+  const j = await r.json(); if (!j.length) return null;
+  const pref = j.find(x=>PREF_CAT.has(x.category)) || j[0];
+  return {name:q, label:pref.display_name, lat:+pref.lat, lng:+pref.lon};
+}
+async function photonVN(q){
+  // Fuzzy geocoder (handles "bà nà hill" vs "Bà Nà Hills"), limited to Vietnam's bounding box.
+  const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=8&lang=en&bbox=102,8,110,24';
+  const r = await fetch(url); if (!r.ok) return null;
+  const j = await r.json(); const fs = (j.features||[]).filter(f=>f.geometry && f.geometry.coordinates);
+  if (!fs.length) return null;
+  const qt = norm(q).split(/\s+/).filter(Boolean);
+  const score = f => {
+    const p = f.properties||{}; const nt = norm(p.name||'').split(/\s+/).filter(Boolean);
+    let s = 0; for (const t of qt){ if (nt.some(n=>n.startsWith(t)||t.startsWith(n))) s += 2; }
+    if (['attraction','theme_park','viewpoint','beach','historic','city','town','village','suburb','island','peak','national_park','zoo','museum'].includes(p.osm_value)) s += 1;
+    if (p.osm_value==='bus_stop' || p.osm_value==='tram_stop' || p.osm_key==='highway') s -= 2;
+    return s;
   };
-  for (const cc of ['&countrycodes=vn', '']){
-    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=vi' + cc + '&q=' + encodeURIComponent(q);
-    const r = await fetch(url, {headers:{'Accept':'application/json'}});
-    if (!r.ok) throw new Error('geocode');
-    const got = pick(await r.json());
-    if (got) return got;
-    await sleep(1100);
-  }
+  fs.sort((a,b)=>score(b)-score(a));
+  const f = fs[0], p = f.properties||{};
+  if (score(f) <= 0) return null;
+  return {name:q, label:[p.name, p.district, p.city||p.county, p.state, 'Việt Nam'].filter(Boolean).join(', '), lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0]};
+}
+async function geocode(q){
+  const abroad = $('#abroad').checked;
+  let got = await nominatim(q, true);
+  if (got) return got;
+  try { got = await photonVN(q); } catch(e){}
+  if (got) return got;
+  if (abroad){ await sleep(1100); got = await nominatim(q, false); if (got) return got; }
   return null;
 }
 
 /* Hotels: Overpass first (fast, complete), Nominatim bounded search as fallback */
+const isLatin = s => !/[^\u0000-ɏḀ-ỿ -⁯₠-⃏]/.test(String(s||''));
+function pickName(t){
+  if (t['name:vi']) return t['name:vi'];
+  if (t.name && isLatin(t.name)) return t.name;
+  return t['name:en'] || t['int_name'] || t.name || '';
+}
 function normTags(t, lat, lng, id, type){
   const addr = [t['addr:housenumber'], t['addr:street'], t['addr:suburb']||t['addr:quarter'], t['addr:district']||t['addr:city']].filter(Boolean).join(', ');
-  return {id, name:t.name, type:type||t.tourism, stars:t.stars, phone:t.phone||t['contact:phone'], web:t.website||t['contact:website'], addr, lat, lng};
+  return {id, name:pickName(t), type:type||t.tourism, stars:t.stars, phone:t.phone||t['contact:phone'], web:t.website||t['contact:website'], addr, lat, lng};
 }
 async function overpass(centers, radiusKm, types, onStatus){
   const re = '^(' + types.join('|') + ')$';
@@ -254,14 +282,15 @@ async function nominatimHotels(centers, radiusKm, types, onStatus){
   while (queue.length && n<MAXREQ){
     const {b, ty, depth} = queue.shift(); n++;
     if (onStatus) onStatus('Đang lấy chỗ ở từ OpenStreetMap (Nominatim) ' + n + '/' + Math.min(MAXREQ, n+queue.length) + '…');
-    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=50&bounded=1&addressdetails=1&extratags=1&accept-language=vi&viewbox=' + [b.w,b.n,b.e,b.s].map(v=>v.toFixed(5)).join(',') + '&q=' + encodeURIComponent('[tourism='+ty+']');
+    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=50&bounded=1&addressdetails=1&extratags=1&namedetails=1&accept-language=vi&viewbox=' + [b.w,b.n,b.e,b.s].map(v=>v.toFixed(5)).join(',') + '&q=' + encodeURIComponent('[tourism='+ty+']');
     try {
       const r = await fetch(url); if (!r.ok) throw new Error('nominatim '+r.status);
       const j = await r.json();
       for (const p of j){
-        if (!p.name) continue;
+        const nd = p.namedetails||{}; const nm = pickName({...nd, name: nd.name || p.name});
+        if (!nm) continue;
         const a = p.address||{}, x = p.extratags||{};
-        out.push({id:(p.osm_type||'n')[0]+p.osm_id, name:p.name, type:ty, stars:x.stars, phone:x.phone||x['contact:phone'], web:x.website||x['contact:website'],
+        out.push({id:(p.osm_type||'n')[0]+p.osm_id, name:nm, type:ty, stars:x.stars, phone:x.phone||x['contact:phone'], web:x.website||x['contact:website'],
           addr:[a.house_number, a.road, a.suburb||a.quarter||a.neighbourhood, a.city_district||a.district||a.city||a.town].filter(Boolean).join(', '), lat:+p.lat, lng:+p.lon});
       }
       if (j.length>=50 && depth<1){
@@ -314,8 +343,10 @@ $('#f').addEventListener('submit', async e=>{
   try {
     setSt('Đang tìm vị trí các điểm đến…');
     const dests=[];
-    for (const n of names){ const g = await geocode(n); if (g) dests.push(g); else toast('Không tìm thấy: '+n); await sleep(1100); }
-    if (!dests.length) throw new Error('Không định vị được điểm đến nào. Thêm tên tỉnh/thành, ví dụ "Bà Nà Hills, Đà Nẵng".');
+    const missing = [];
+    for (const n of names){ const g = await geocode(n); if (g) dests.push(g); else missing.push(n); await sleep(1100); }
+    if (missing.length) toast('Không tìm thấy ở Việt Nam: ' + missing.join(', ') + '. Gõ rõ hơn kèm tên tỉnh/thành.');
+    if (!dests.length) throw new Error('Không định vị được điểm đến nào ở Việt Nam. Thêm tên tỉnh/thành, ví dụ "Bà Nà Hills, Đà Nẵng". Nếu đi nước ngoài, tick "Tìm cả ngoài Việt Nam".');
     let centers = dests.slice();
     let area=null;
     if (areaQ){ setSt('Đang tìm khu vực ưu tiên…'); area = await geocode(areaQ); if (area) centers = [area]; else toast('Không tìm thấy khu vực: '+areaQ); await sleep(1100); }
