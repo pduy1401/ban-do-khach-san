@@ -482,6 +482,7 @@ function select(id, fromMap){
       const line = L.polyline(latlngs,{color: ROUTE_COLORS[i%ROUTE_COLORS.length], weight:5, opacity:.95}).addTo(routeLayer);
       const md = MODES[S.mode];
       line.bindTooltip('→ '+esc(d.name)+': '+esc(distLabel(dd, md, S.mode)), {sticky:true});
+      if (!fromMap){ const bb = routeLayer.getBounds(); if (bb.isValid()) map.fitBounds(bb.pad(0.12)); }
     }).catch(()=>{});
   });
   if (!fromMap){ const m=S.markers.get(id); if (m){ cluster.zoomToShowLayer(m, ()=>{ m.openPopup(); }); } }
