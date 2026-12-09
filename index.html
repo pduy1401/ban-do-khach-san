@@ -529,11 +529,13 @@ function renderList(){
   for (const x of arr){
     const q2 = x.name + (x.addr ? ', '+x.addr : '');
     const dist = h('div',{class:'dist'});
-    for (const d of x.dist){
+    x.dist.forEach((d,i)=>{
+      const dd = S.dests[i];
+      const destParam = dd ? (dd.lat.toFixed(6)+','+dd.lng.toFixed(6)) : d.to; // coordinates, so Google cannot misread the typed name
       dist.append(h('div',{class:'d'}, h('span',{class:'to', text:'→ '+d.to}),
         h('span',{class:'km num', text: distLabel(d, md, S.mode)}),
-        h('a',{href:'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(x.lat+','+x.lng)+'&destination='+encodeURIComponent(d.to)+'&travelmode='+md.param, target:'_blank', rel:'noopener', onclick:e=>e.stopPropagation()}, 'Chỉ đường')));
-    }
+        h('a',{href:'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(x.lat.toFixed(6)+','+x.lng.toFixed(6))+'&destination='+encodeURIComponent(destParam)+'&travelmode='+md.param, target:'_blank', rel:'noopener', onclick:e=>e.stopPropagation()}, 'Chỉ đường')));
+    });
     const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n');
     list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
       h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
@@ -541,7 +543,7 @@ function renderList(){
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
       dist,
       h('div',{class:'quick', onclick:e=>e.stopPropagation()},
-        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name)+'&query_place_id=&center='+x.lat+','+x.lng, target:'_blank', rel:'noopener'}, 'Google Maps'),
+        h('a',{class:'gmap', href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.lat.toFixed(6)+','+x.lng.toFixed(6)), target:'_blank', rel:'noopener'}, 'Google Maps'),
         h('a',{href:bookingUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Booking ('+nights()+' đêm)' : 'Booking'),
         h('a',{href:agodaUrl(x.name), target:'_blank', rel:'noopener'}, nights() ? 'Giá Agoda' : 'Agoda'),
         x.web && /^https?:\/\//.test(x.web) ? h('a',{href:x.web, target:'_blank', rel:'noopener'}, 'Website') : null,
