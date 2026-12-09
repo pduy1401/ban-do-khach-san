@@ -227,13 +227,33 @@ const S = {dests:[], hotels:[], markers:new Map(), selected:null, mode};
 /* Geocoding (Nominatim, 1 request/second) */
 const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'d').toLowerCase();
 const PREF_CAT = new Set(['tourism','leisure','natural','place','boundary','historic']);
+// How well a place name matches what the user typed: token prefixes + squashed-string match ("hội a n" ~ "hoian").
+function nameScore(q, name){
+  const qn = norm(q), nn = norm(name);
+  const qt = qn.split(/\s+/).filter(Boolean), nt = nn.split(/\s+/).filter(Boolean);
+  let s = 0;
+  for (const t of qt){ if (nt.some(n=>n.startsWith(t)||t.startsWith(n))) s += 2; else s -= 1; }
+  const qs = qn.replace(/\s+/g,''), ns = nn.replace(/\s+/g,'');
+  if (qs && (ns===qs)) s += 8; else if (qs && (ns.startsWith(qs) || qs.startsWith(ns) && ns.length>=4)) s += 5; else if (qs && ns.includes(qs)) s += 3;
+  return s;
+}
 async function nominatim(q, vnOnly){
-  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=vi' + (vnOnly?'&countrycodes=vn':'') + '&q=' + encodeURIComponent(q);
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=vi&namedetails=1' + (vnOnly?'&countrycodes=vn':'') + '&q=' + encodeURIComponent(q);
   const r = await fetch(url, {headers:{'Accept':'application/json'}});
   if (!r.ok) throw new Error('geocode');
   const j = await r.json(); if (!j.length) return null;
-  const pref = j.find(x=>PREF_CAT.has(x.category)) || j[0];
-  return {name:q, label:pref.display_name, lat:+pref.lat, lng:+pref.lon};
+  const score = x => {
+    const nm = x.name || (x.namedetails && (x.namedetails['name:vi']||x.namedetails.name)) || String(x.display_name||'').split(',')[0];
+    let s = nameScore(q, nm);
+    if (x.category==='tourism' || x.category==='historic' || x.category==='leisure' || x.category==='natural') s += 2;
+    if (x.category==='boundary' || (x.category==='place' && ['city','town','island','suburb','quarter'].includes(x.type))) s += 2;
+    if (x.category==='place' && ['village','hamlet','isolated_dwelling','locality'].includes(x.type)) s -= 1;
+    if (x.category==='highway' || x.type==='bus_stop' || x.type==='tram_stop') s -= 3;
+    return s;
+  };
+  const best = j.map(x=>({x, s:score(x)})).sort((a,b)=>b.s-a.s)[0];
+  if (best.s < 1) return null;
+  return {name:q, label:best.x.display_name, lat:+best.x.lat, lng:+best.x.lon};
 }
 async function photonVN(q){
   // Fuzzy geocoder (handles "bà nà hill" vs "Bà Nà Hills"), limited to Vietnam's bounding box.
@@ -241,10 +261,9 @@ async function photonVN(q){
   const r = await fetch(url); if (!r.ok) return null;
   const j = await r.json(); const fs = (j.features||[]).filter(f=>f.geometry && f.geometry.coordinates);
   if (!fs.length) return null;
-  const qt = norm(q).split(/\s+/).filter(Boolean);
   const score = f => {
-    const p = f.properties||{}; const nt = norm(p.name||'').split(/\s+/).filter(Boolean);
-    let s = 0; for (const t of qt){ if (nt.some(n=>n.startsWith(t)||t.startsWith(n))) s += 2; }
+    const p = f.properties||{};
+    let s = nameScore(q, p.name||'');
     if (['attraction','theme_park','viewpoint','beach','historic','city','town','village','suburb','island','peak','national_park','zoo','museum'].includes(p.osm_value)) s += 1;
     if (p.osm_value==='bus_stop' || p.osm_value==='tram_stop' || p.osm_key==='highway') s -= 2;
     return s;
