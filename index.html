@@ -201,21 +201,70 @@ async function geocode(q){
   return {name:q, label:j[0].display_name, lat:+j[0].lat, lng:+j[0].lon};
 }
 
-/* Overpass */
-async function overpass(centers, radiusKm, types){
+/* Hotels: Overpass first (fast, complete), Nominatim bounded search as fallback */
+function normTags(t, lat, lng, id, type){
+  const addr = [t['addr:housenumber'], t['addr:street'], t['addr:suburb']||t['addr:quarter'], t['addr:district']||t['addr:city']].filter(Boolean).join(', ');
+  return {id, name:t.name, type:type||t.tourism, stars:t.stars, phone:t.phone||t['contact:phone'], web:t.website||t['contact:website'], addr, lat, lng};
+}
+async function overpass(centers, radiusKm, types, onStatus){
   const re = '^(' + types.join('|') + ')$';
   const parts = centers.map(c=>`nwr["tourism"~"${re}"](around:${Math.round(radiusKm*1000)},${c.lat},${c.lng});`).join('\n');
-  const q = `[out:json][timeout:40];(\n${parts}\n);out center tags;`;
-  const endpoints = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-  let lastErr;
+  const q = `[out:json][timeout:30];(\n${parts}\n);out center tags;`;
+  const endpoints = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
   for (const ep of endpoints){
+    const ac = new AbortController(); const t = setTimeout(()=>ac.abort(), 20000);
     try {
-      const r = await fetch(ep, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      const r = await fetch(ep, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
       if (!r.ok) throw new Error('overpass '+r.status);
-      return (await r.json()).elements || [];
-    } catch(e){ lastErr=e; }
+      const txt = await r.text();
+      if (!txt.trim().startsWith('{')) throw new Error('overpass html');
+      const j = JSON.parse(txt);
+      if (j.error) throw new Error('overpass banned');
+      return (j.elements||[]).map(el=>{
+        const lat = el.lat ?? (el.center && el.center.lat), lng = el.lon ?? (el.center && el.center.lon);
+        const tg = el.tags||{}; if (!isFinite(lat)||!isFinite(lng)||!tg.name) return null;
+        return normTags(tg, lat, lng, el.type[0]+el.id);
+      }).filter(Boolean);
+    } catch(e){ /* try next mirror */ }
+    finally { clearTimeout(t); }
   }
-  throw lastErr || new Error('overpass');
+  throw new Error('overpass unavailable');
+}
+async function nominatimHotels(centers, radiusKm, types, onStatus){
+  const out = []; let n=0;
+  const boxes = [];
+  for (const c of centers){
+    const dLat = radiusKm/111, dLng = radiusKm/(111*Math.cos(c.lat*Math.PI/180));
+    boxes.push({w:c.lng-dLng, e:c.lng+dLng, n:c.lat+dLat, s:c.lat-dLat});
+  }
+  const queue = [];
+  for (const b of boxes) for (const ty of types) queue.push({b, ty, depth:0});
+  const MAXREQ = 24;
+  while (queue.length && n<MAXREQ){
+    const {b, ty, depth} = queue.shift(); n++;
+    if (onStatus) onStatus('Đang lấy chỗ ở từ OpenStreetMap (Nominatim) ' + n + '/' + Math.min(MAXREQ, n+queue.length) + '…');
+    const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=50&bounded=1&addressdetails=1&extratags=1&accept-language=vi&viewbox=' + [b.w,b.n,b.e,b.s].map(v=>v.toFixed(5)).join(',') + '&q=' + encodeURIComponent('[tourism='+ty+']');
+    try {
+      const r = await fetch(url); if (!r.ok) throw new Error('nominatim '+r.status);
+      const j = await r.json();
+      for (const p of j){
+        if (!p.name) continue;
+        const a = p.address||{}, x = p.extratags||{};
+        out.push({id:(p.osm_type||'n')[0]+p.osm_id, name:p.name, type:ty, stars:x.stars, phone:x.phone||x['contact:phone'], web:x.website||x['contact:website'],
+          addr:[a.house_number, a.road, a.suburb||a.quarter||a.neighbourhood, a.city_district||a.district||a.city||a.town].filter(Boolean).join(', '), lat:+p.lat, lng:+p.lon});
+      }
+      if (j.length>=50 && depth<1){
+        const mw=(b.w+b.e)/2, mn=(b.n+b.s)/2;
+        queue.push({b:{w:b.w,e:mw,n:b.n,s:mn},ty,depth:depth+1},{b:{w:mw,e:b.e,n:b.n,s:mn},ty,depth:depth+1},{b:{w:b.w,e:mw,n:mn,s:b.s},ty,depth:depth+1},{b:{w:mw,e:b.e,n:mn,s:b.s},ty,depth:depth+1});
+      }
+    } catch(e){ /* skip this box */ }
+    if (queue.length) await sleep(1100);
+  }
+  return out;
+}
+async function fetchHotels(centers, radiusKm, types, onStatus){
+  try { const r = await overpass(centers, radiusKm, types, onStatus); if (r.length) return {list:r, src:'Overpass'}; } catch(e){}
+  return {list: await nominatimHotels(centers, radiusKm, types, onStatus), src:'Nominatim'};
 }
 
 /* OSRM table: road distance + duration from each hotel to each destination */
@@ -262,16 +311,13 @@ $('#f').addEventListener('submit', async e=>{
     S.dests = dests; S.area = area;
     drawDests();
     setSt('Đang lấy danh sách chỗ ở từ OpenStreetMap (bán kính '+radius+' km)…');
-    const els = await overpass(centers, radius, types);
+    const got = await fetchHotels(centers, radius, types, setSt);
     const seen = new Set();
-    let hotels = els.map(el=>{
-      const lat = el.lat ?? (el.center && el.center.lat), lng = el.lon ?? (el.center && el.center.lon);
-      const t = el.tags||{};
-      if (!isFinite(lat) || !isFinite(lng) || !t.name) return null;
-      const key = (t.name+'|'+lat.toFixed(4)+'|'+lng.toFixed(4)).toLowerCase(); if (seen.has(key)) return null; seen.add(key);
-      const addr = [t['addr:housenumber'], t['addr:street'], t['addr:suburb']||t['addr:quarter'], t['addr:district']||t['addr:city']].filter(Boolean).join(', ');
-      return {id:el.type[0]+el.id, name:t.name, type:t.tourism, stars:t.stars, phone:t.phone||t['contact:phone'], web:t.website||t['contact:website'], addr, lat, lng, tags:t};
-    }).filter(Boolean);
+    let hotels = got.list.filter(x=>{
+      const key = (x.name+'|'+x.lat.toFixed(4)+'|'+x.lng.toFixed(4)).toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true;
+    });
+    const withinAny = x => centers.some(c=>hav(x,c) <= radius*1.05);
+    hotels = hotels.filter(withinAny);
     const ref = area || {lat: dests.reduce((s,d)=>s+d.lat,0)/dests.length, lng: dests.reduce((s,d)=>s+d.lng,0)/dests.length};
     hotels.forEach(x=>{ x.ref = hav(x, ref); });
     hotels.sort((a,b)=>a.ref-b.ref);
@@ -285,7 +331,7 @@ $('#f').addEventListener('submit', async e=>{
     S.hotels = hotels; S.selected=null;
     drawHotels();
     $('#filters').style.display=''; $('#head').style.display='';
-    $('#count').textContent = total>limit ? ('hiện '+hotels.length+' / '+total+' chỗ gần nhất, tăng "Số chỗ tối đa" để xem thêm') : (hotels.length+' chỗ');
+    $('#count').textContent = (total>limit ? ('hiện '+hotels.length+' / '+total+' chỗ gần nhất, tăng "Số chỗ tối đa" để xem thêm') : (hotels.length+' chỗ')) + ' · nguồn ' + got.src;
     renderList();
     st.textContent='Xong. Bấm vào chỗ ở để xem đường đi trên bản đồ.';
     const b = L.latLngBounds([...dests, ...hotels].map(p=>[p.lat,p.lng])); map.fitBounds(b.pad(0.08));
