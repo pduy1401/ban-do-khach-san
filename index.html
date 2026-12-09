@@ -177,7 +177,8 @@ function fmtMin(m){ if(!isFinite(m)) return '—'; m=Math.round(m); if(m<60) ret
 const TYPE_VI = {hotel:'Khách sạn', guest_house:'Nhà nghỉ / homestay', hostel:'Hostel', motel:'Motel', apartment:'Căn hộ', chalet:'Villa / bungalow'};
 const MODES = {car:{name:'ô tô', param:'driving'}, moto:{name:'xe máy', param:'driving'}, bike:{name:'xe đạp', param:'bicycling'}, walk:{name:'đi bộ', param:'walking'}};
 let mode = localStorage.getItem('bdks.mode') || 'car';
-function estMin(km, carMin, m){ switch(m){ case 'moto': return km/33*60; case 'bike': return km/14*60; case 'walk': return km/4.8*60; default: return carMin; } }
+function estMin(km, carMin, m){ const car = isFinite(carMin) ? carMin : km/40*60; switch(m){ case 'moto': return km/33*60; case 'bike': return km/14*60; case 'walk': return km/4.8*60; default: return car; } }
+const distLabel = (d, md, m) => d.air ? fmtKm(d.km)+' (chim bay)' : (d.est ? '≈ '+fmtKm(d.km)+' · ≈ '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name+' (ước tính, điểm này nằm xa đường ô tô)' : fmtKm(d.km)+' · '+fmtMin(estMin(d.km,d.minutes,m))+' '+md.name);
 
 /* Map */
 const map = L.map('map', {zoomControl:true}).setView([16.06, 108.22], 11);
@@ -327,7 +328,18 @@ $('#f').addEventListener('submit', async e=>{
     setSt('Đang tính đường đi thật cho '+hotels.length+' chỗ tới '+dests.length+' điểm…');
     let table = new Map();
     try { table = await osrmTable(hotels, dests); } catch(err){ toast('Dịch vụ tính đường đi đang bận, tạm hiển thị khoảng cách đường chim bay.'); }
-    hotels.forEach(x=>{ x.dist = table.get(x.id) || dests.map(d=>({to:d.name, km:hav(x,d), minutes:NaN, air:true})); x.sum = x.dist.reduce((s,d)=>s+(isFinite(d.km)?d.km:0),0); });
+    hotels.forEach(x=>{
+      const row = table.get(x.id);
+      x.dist = dests.map((d,i)=>{
+        const air = hav(x,d);
+        const r = row && row[i];
+        if (!r) return {to:d.name, km:air, minutes:NaN, air:true};
+        // OSRM snaps a destination on a mountain top or private road to a disconnected segment and returns absurd routes: fall back to an estimate.
+        if (!isFinite(r.km) || r.km > Math.max(air*3, air+25)) return {to:d.name, km:air*1.3, minutes:air*1.3/40*60, est:true};
+        return r;
+      });
+      x.sum = x.dist.reduce((s,d)=>s+(isFinite(d.km)?d.km:0),0);
+    });
     S.hotels = hotels; S.selected=null;
     drawHotels();
     $('#filters').style.display=''; $('#head').style.display='';
@@ -363,7 +375,7 @@ function drawHotels(){
 function popupHtml(x){
   const md = MODES[S.mode];
   return '<b>'+x.idx+'. '+esc(x.name)+'</b><br><span style="color:#5d6b76">'+esc(TYPE_VI[x.type]||x.type)+(x.stars?' · '+esc(x.stars)+' sao':'')+(x.addr?' · '+esc(x.addr):'')+'</span><br>' +
-    x.dist.map(d=>'→ '+esc(d.to)+': <b>'+fmtKm(d.km)+'</b>'+(d.air?' (chim bay)':' · '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name)).join('<br>');
+    x.dist.map(d=>'→ '+esc(d.to)+': <b>'+esc(distLabel(d, md, S.mode))+'</b>').join('<br>');
 }
 function select(id, fromMap){
   S.selected = id; routeLayer.clearLayers();
@@ -391,10 +403,10 @@ function renderList(){
     const dist = h('div',{class:'dist'});
     for (const d of x.dist){
       dist.append(h('div',{class:'d'}, h('span',{class:'to', text:'→ '+d.to}),
-        h('span',{class:'km num', text: fmtKm(d.km) + (d.air ? ' (chim bay)' : ' · '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name)}),
+        h('span',{class:'km num', text: distLabel(d, md, S.mode)}),
         h('a',{href:'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(x.lat+','+x.lng)+'&destination='+encodeURIComponent(d.to)+'&travelmode='+md.param, target:'_blank', rel:'noopener', onclick:e=>e.stopPropagation()}, 'Chỉ đường')));
     }
-    const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+fmtKm(d.km)+(d.air?'':', '+fmtMin(estMin(d.km,d.minutes,S.mode))+' '+md.name))].filter(Boolean).join('\n');
+    const copyText = ()=>['Nghỉ tại '+x.name, x.addr, ...x.dist.map(d=>'→ '+d.to+': '+distLabel(d, md, S.mode))].filter(Boolean).join('\n');
     list.append(h('div',{class:'hotel'+(S.selected===x.id?' hl':''), 'data-id':x.id, onclick:()=>select(x.id,false)},
       h('div',{class:'hn'}, h('b',{}, h('span',{class:'hnum', text:String(x.idx)}), x.name), x.stars ? h('span',{class:'tag star', text:x.stars+' sao'}) : null, h('span',{class:'tag', text:TYPE_VI[x.type]||x.type})),
       (x.addr||x.phone) ? h('div',{class:'sub', text:[x.addr, x.phone].filter(Boolean).join(' · ')}) : null,
